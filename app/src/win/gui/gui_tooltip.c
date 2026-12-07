@@ -2,6 +2,7 @@
 
 #include <commctrl.h>
 #include <windows.h>
+#include <wchar.h>
 
 #define SC_GUI_TOOLTIP_MAX_WIDTH_DIP 420
 
@@ -19,6 +20,8 @@ sc_gui_tooltip_init(struct sc_gui_tooltip *tooltip, HWND owner, UINT dpi) {
     sc_gui_tooltip_set_dpi(tooltip, dpi);
     SendMessageW(tooltip->window, TTM_SETDELAYTIME, TTDT_INITIAL,
                  MAKELPARAM(450, 0));
+    SendMessageW(tooltip->window, TTM_SETDELAYTIME, TTDT_RESHOW, 75);
+    SendMessageW(tooltip->window, TTM_SETDELAYTIME, TTDT_AUTOPOP, 30000);
     return true;
 }
 
@@ -45,8 +48,21 @@ sc_gui_tooltip_attach(struct sc_gui_tooltip *tooltip, HWND control,
         .uId = (UINT_PTR) control,
         .lpszText = (LPWSTR) text,
     };
-    return SendMessageW(tooltip->window, TTM_ADDTOOLW, 0, (LPARAM) &info)
-        != FALSE;
+    bool ok = SendMessageW(tooltip->window, TTM_ADDTOOLW, 0, (LPARAM) &info)
+              != FALSE;
+    wchar_t class_name[32];
+    if (ok && GetClassNameW(control, class_name, ARRAY_LEN(class_name))
+            && !wcscmp(class_name, L"ComboBox")) {
+        COMBOBOXINFO combo = { .cbSize = sizeof(combo) };
+        if (GetComboBoxInfo(control, &combo) && combo.hwndItem
+                && combo.hwndItem != control) {
+            info.hwnd = control;
+            info.uId = (UINT_PTR) combo.hwndItem;
+            ok = SendMessageW(tooltip->window, TTM_ADDTOOLW, 0,
+                               (LPARAM) &info) != FALSE;
+        }
+    }
+    return ok;
 }
 
 void

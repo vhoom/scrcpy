@@ -89,6 +89,8 @@ if host_machine.system() == 'windows'
         'src/win/gui/gui_command.c',
         'src/win/gui/gui_device.c',
         'src/win/gui/gui_file_log.c',
+        'src/win/gui/gui_options.c',
+        'src/win/gui/gui_options_view.c',
         'src/win/gui/gui_process.c',
         'src/win/gui/gui_text.c',
         'src/win/gui/gui_tooltip.c',

@@ -5,17 +5,17 @@
 #include <string.h>
 
 struct command_buffer {
-    char *data; // UTF-8 command line being accumulated
-    size_t len; // bytes currently used
-    size_t capacity; // allocated bytes for data
+    char *data; // 正在构建的 UTF-8 命令行
+    size_t len; // 已使用的字节数
+    size_t capacity; // 缓冲区容量
 };
 
 /**
- * Ensure a command buffer can hold a number of additional bytes.
+ * 扩容命令缓冲区以容纳追加内容。
  *
- * @param buffer Command buffer to grow.
- * @param extra Number of bytes to append after the current terminator.
- * @return true on success, false on allocation failure.
+ * @param buffer 命令缓冲区。
+ * @param extra 需要追加的字节数。
+ * @return 成功返回 true，分配失败返回 false。
  */
 static bool
 command_buffer_reserve(struct command_buffer *buffer, size_t extra) {
@@ -39,12 +39,12 @@ command_buffer_reserve(struct command_buffer *buffer, size_t extra) {
 }
 
 /**
- * Append bytes to a command buffer.
+ * 向命令缓冲区追加字节。
  *
- * @param buffer Command buffer to update.
- * @param data Bytes to append.
- * @param len Number of bytes to append.
- * @return true on success, false on allocation failure.
+ * @param buffer 命令缓冲区。
+ * @param data 需要追加的字节。
+ * @param len 需要追加的字节数。
+ * @return 成功返回 true，分配失败返回 false。
  */
 static bool
 command_buffer_append(struct command_buffer *buffer, const char *data,
@@ -60,11 +60,11 @@ command_buffer_append(struct command_buffer *buffer, const char *data,
 }
 
 /**
- * Append a quoted Windows command-line argument.
+ * 按 Windows 参数规则引用并追加单个参数。
  *
- * @param buffer Command buffer to update.
- * @param arg UTF-8 argument to quote and append.
- * @return true on success, false on allocation failure.
+ * @param buffer 命令缓冲区。
+ * @param arg 需要引用的 UTF-8 参数。
+ * @return 成功返回 true，分配失败返回 false。
  */
 static bool
 command_buffer_append_argument(struct command_buffer *buffer, const char *arg) {
@@ -125,25 +125,32 @@ command_buffer_append_argument(struct command_buffer *buffer, const char *arg) {
 }
 
 /**
- * Append a prefixed option and its value.
+ * 追加长选项名称及其可选值。
  *
- * @param buffer Command buffer to update.
- * @param prefix Option name ending with '='.
- * @param value UTF-8 option value.
- * @return true on success, false on allocation failure.
+ * @param buffer 命令缓冲区。
+ * @param prefix 不带前导短横线的选项名称。
+ * @param value UTF-8 参数值，为 NULL 时省略值。
+ * @return 成功返回 true，分配失败返回 false。
  */
 static bool
 command_buffer_append_option(struct command_buffer *buffer, const char *prefix,
                              const char *value) {
     size_t prefix_len = strlen(prefix);
-    size_t value_len = strlen(value);
-    char *arg = malloc(prefix_len + value_len + 1);
+    size_t value_len = value ? strlen(value) : 0;
+    char *arg = malloc(prefix_len + value_len + 4);
     if (!arg) {
         return false;
     }
 
-    memcpy(arg, prefix, prefix_len);
-    memcpy(arg + prefix_len, value, value_len + 1);
+    memcpy(arg, "--", 2);
+    memcpy(arg + 2, prefix, prefix_len);
+    size_t len = prefix_len + 2;
+    if (value) {
+        arg[len++] = '=';
+        memcpy(arg + len, value, value_len);
+        len += value_len;
+    }
+    arg[len] = '\0';
     bool ok = command_buffer_append_argument(buffer, arg);
     free(arg);
     return ok;
@@ -151,43 +158,19 @@ command_buffer_append_option(struct command_buffer *buffer, const char *prefix,
 
 char *
 sc_gui_command_build(const char *executable,
-                     const struct sc_gui_command_config *config) {
+                     const struct sc_gui_command_option *options,
+                     size_t count) {
     struct command_buffer buffer = {0};
 
     if (!command_buffer_append_argument(&buffer, executable)) {
         goto error;
     }
 
-    if (*config->serial
-            && !command_buffer_append_option(&buffer, "--serial=",
-                                             config->serial)) {
-        goto error;
-    }
-
-    if (config->camera) {
-        if (!command_buffer_append_argument(&buffer, "--video-source=camera")
-                || (*config->camera_id
-                    && !command_buffer_append_option(&buffer, "--camera-id=",
-                                                     config->camera_id))) {
+    for (size_t i = 0; i < count; ++i) {
+        if (!command_buffer_append_option(&buffer, options[i].name,
+                                           options[i].value)) {
             goto error;
         }
-    }
-
-    if (!config->audio
-            && !command_buffer_append_argument(&buffer, "--no-audio")) {
-        goto error;
-    }
-    if (!config->control
-            && !command_buffer_append_argument(&buffer, "--no-control")) {
-        goto error;
-    }
-    if (config->fullscreen
-            && !command_buffer_append_argument(&buffer, "--fullscreen")) {
-        goto error;
-    }
-    if (config->always_on_top
-            && !command_buffer_append_argument(&buffer, "--always-on-top")) {
-        goto error;
     }
 
     return buffer.data;

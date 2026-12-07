@@ -6,8 +6,10 @@
 #include <wchar.h>
 #include <windows.h>
 #include <commctrl.h>
+#include <SDL3/SDL_log.h>
 
-#include "gui_command.h"
+#include "cli.h"
+#include "gui_options_view.h"
 #include "gui_device.h"
 #include "gui_file_log.h"
 #include "gui_process.h"
@@ -22,49 +24,42 @@
 enum control_id {
     SC_GUI_ID_DEVICE = 100,
     SC_GUI_ID_REFRESH,
-    SC_GUI_ID_SOURCE,
-    SC_GUI_ID_CAMERA_ID,
-    SC_GUI_ID_AUDIO,
-    SC_GUI_ID_CONTROL,
-    SC_GUI_ID_FULLSCREEN,
-    SC_GUI_ID_ALWAYS_ON_TOP,
+    SC_GUI_ID_COPY_COMMAND,
     SC_GUI_ID_START,
     SC_GUI_ID_STOP,
 };
 
 struct sc_gui_app {
-    HWND window; // GUI main window
-    HFONT font; // DPI-scaled UI font
-    HFONT mono_font; // log editor font
+    HWND window; // 主窗口
+    HFONT font; // 按 DPI 缩放的界面字体
+    HFONT mono_font; // 日志字体
 
     HWND device_label;
     HWND device_combo;
     HWND refresh_button;
-    HWND source_label;
-    HWND source_combo;
-    HWND camera_label;
-    HWND camera_edit;
-    HWND audio_check;
-    HWND control_check;
-    HWND fullscreen_check;
-    HWND always_on_top_check;
+    HWND heading; // 界面标题
+    HWND hint; // 基础操作提示
+    HWND options_view; // 分类参数面板
+    HWND command_label; // 命令预览标题
+    HWND command_edit; // 当前命令预览
+    HWND copy_button; // 复制命令按钮
     HWND log_label;
     HWND log_edit;
     HWND status_label;
     HWND start_button;
     HWND stop_button;
 
-    struct sc_gui_device_list devices; // current adb discovery result
-    struct sc_gui_process process; // active scrcpy child
-    struct sc_gui_file_log file_log; // disk copy of displayed log lines
-    struct sc_gui_tooltip tooltip; // native descriptions for visible controls
+    struct sc_gui_device_list devices; // 当前 ADB 扫描结果
+    struct sc_gui_process process; // 当前 scrcpy 子进程
+    struct sc_gui_file_log file_log; // 日志文件
+    struct sc_gui_tooltip tooltip; // 控件悬浮说明
 };
 
 /**
- * Replace an application font.
+ * 替换界面字体。
  *
- * @param slot Font slot to update.
- * @param font Newly created font.
+ * @param slot 待替换的字体槽位。
+ * @param font 界面字体句柄。
  */
 static void
 replace_font(HFONT *slot, HFONT font) {
@@ -75,10 +70,10 @@ replace_font(HFONT *slot, HFONT font) {
 }
 
 /**
- * Create DPI-scaled interface fonts.
+ * 按窗口 DPI 创建界面与日志字体。
  *
- * @param app Application whose font slots are updated.
- * @param dpi Window DPI.
+ * @param app 主界面状态。
+ * @param dpi 窗口 DPI。
  */
 static void
 update_fonts(struct sc_gui_app *app, UINT dpi) {
@@ -102,17 +97,15 @@ update_fonts(struct sc_gui_app *app, UINT dpi) {
 }
 
 /**
- * Apply the current application fonts to every child control.
+ * 将当前字体应用到子控件。
  *
- * @param app Application owning the controls and fonts.
+ * @param app 主界面状态。
  */
 static void
 apply_fonts(struct sc_gui_app *app) {
     HWND controls[] = {
         app->device_label, app->device_combo, app->refresh_button,
-        app->source_label, app->source_combo, app->camera_label,
-        app->camera_edit, app->audio_check, app->control_check,
-        app->fullscreen_check, app->always_on_top_check,
+        app->heading, app->hint, app->command_label, app->copy_button,
         app->log_label, app->status_label, app->start_button,
         app->stop_button,
     };
@@ -120,18 +113,20 @@ apply_fonts(struct sc_gui_app *app) {
         SendMessageW(controls[i], WM_SETFONT, (WPARAM) app->font, TRUE);
     }
     SendMessageW(app->log_edit, WM_SETFONT, (WPARAM) app->mono_font, TRUE);
+    SendMessageW(app->command_edit, WM_SETFONT, (WPARAM) app->mono_font, TRUE);
+    sc_gui_options_view_set_font(app->options_view, app->font);
 }
 
 /**
- * Create a child control with standard font and positioning state.
+ * 创建主界面的原生子控件。
  *
- * @param app Application owning the new control.
- * @param class_name Win32 window class name.
- * @param text Initial control text.
- * @param style Control style.
- * @param ex_style Extended window style.
- * @param id Numeric control identifier.
- * @return Created control handle, or NULL on failure.
+ * @param app 主界面状态。
+ * @param class_name Win32 控件类名。
+ * @param text 文本内容。
+ * @param style 控件样式。
+ * @param ex_style 扩展窗口样式。
+ * @param id 控件编号。
+ * @return 新控件句柄，失败时为 NULL。
  */
 static HWND
 create_control(struct sc_gui_app *app, const wchar_t *class_name,
@@ -142,10 +137,10 @@ create_control(struct sc_gui_app *app, const wchar_t *class_name,
 }
 
 /**
- * Attach concise descriptions to every user-configurable control.
+ * 为操作控件绑定中文悬浮说明。
  *
- * @param app Application whose controls receive tooltips.
- * @return true when the tooltip window and all tools were created.
+ * @param app 主界面状态。
+ * @return 工具提示及绑定均创建成功时返回 true。
  */
 static bool
 create_control_tooltips(struct sc_gui_app *app) {
@@ -155,25 +150,17 @@ create_control_tooltips(struct sc_gui_app *app) {
     }
 
     const struct {
-        HWND control; // control receiving the description
-        const wchar_t *text; // persistent native tooltip text
+        HWND control; // 接收说明的控件
+        const wchar_t *text; // 持续有效的悬浮文字
     } entries[] = {
         { app->device_combo,
           L"选择要连接的设备；只连接一台设备时可保留“自动选择”。" },
         { app->refresh_button,
           L"重新扫描 USB 和无线 ADB 设备。当前会话不会因此重启。" },
-        { app->source_combo,
-          L"选择“投影屏幕”或“相机”。运行中修改后，点击“应用并重启”切换模式。" },
-        { app->camera_edit,
-          L"输入相机模式的设备 ID；留空时由 scrcpy 自动选择。" },
-        { app->audio_check,
-          L"播放安卓设备音频，需要 Android 11 或更高版本。" },
-        { app->control_check,
-          L"允许用鼠标和键盘控制设备；关闭后只能观看画面。" },
-        { app->fullscreen_check,
-          L"启动后直接进入全屏；全屏时按 Esc 或 F11 返回窗口。" },
-        { app->always_on_top_check,
-          L"让视频窗口保持在其他窗口上层，便于持续查看。" },
+        { app->command_edit,
+          L"这里实时显示当前设置对应的 CLI 命令。未启用的设置使用 CLI 默认行为。" },
+        { app->copy_button,
+          L"复制当前命令，可粘贴到终端执行。中文路径和空格会自动加引号。" },
         { app->log_edit,
           L"显示设备扫描、启动命令和运行输出，并同步写入 .log 文件。" },
         { app->start_button,
@@ -193,10 +180,10 @@ create_control_tooltips(struct sc_gui_app *app) {
 }
 
 /**
- * Create all main-window child controls.
+ * 创建主窗口的全部子控件。
  *
- * @param app Application receiving the controls.
- * @return true when every required control was created.
+ * @param app 主界面状态。
+ * @return 全部必要控件创建成功时返回 true。
  */
 static bool
 create_controls(struct sc_gui_app *app) {
@@ -209,30 +196,18 @@ create_controls(struct sc_gui_app *app) {
     app->refresh_button = create_control(app, L"BUTTON", L"刷新",
                                          BS_PUSHBUTTON | WS_TABSTOP, 0,
                                          SC_GUI_ID_REFRESH);
-    app->source_label = create_control(app, L"STATIC", L"模式",
-                                       SS_LEFT, 0, 0);
-    app->source_combo = create_control(app, L"COMBOBOX", L"",
-                                       CBS_DROPDOWNLIST | WS_VSCROLL
-                                       | WS_TABSTOP, WS_EX_CLIENTEDGE,
-                                       SC_GUI_ID_SOURCE);
-    app->camera_label = create_control(app, L"STATIC", L"相机 ID",
-                                       SS_LEFT, 0, 0);
-    app->camera_edit = create_control(app, L"EDIT", L"",
-                                      ES_AUTOHSCROLL | WS_TABSTOP,
-                                      WS_EX_CLIENTEDGE, SC_GUI_ID_CAMERA_ID);
-    app->audio_check = create_control(app, L"BUTTON", L"播放音频",
-                                      BS_AUTOCHECKBOX | WS_TABSTOP, 0,
-                                      SC_GUI_ID_AUDIO);
-    app->control_check = create_control(app, L"BUTTON", L"启用控制",
-                                        BS_AUTOCHECKBOX | WS_TABSTOP, 0,
-                                        SC_GUI_ID_CONTROL);
-    app->fullscreen_check = create_control(app, L"BUTTON", L"全屏启动",
-                                           BS_AUTOCHECKBOX | WS_TABSTOP, 0,
-                                           SC_GUI_ID_FULLSCREEN);
-    app->always_on_top_check =
-        create_control(app, L"BUTTON", L"始终置顶",
-                       BS_AUTOCHECKBOX | WS_TABSTOP, 0,
-                       SC_GUI_ID_ALWAYS_ON_TOP);
+    app->heading = create_control(app, L"STATIC", L"scrcpy · 连接与投影",
+                                  SS_LEFT, 0, 0);
+    app->hint = create_control(app, L"STATIC",
+        L"选择设备 → 按分类查找功能 → 勾选并填写 → 启动。鼠标停留可查看操作说明。",
+        SS_LEFT, 0, 0);
+    app->options_view = sc_gui_options_view_create(app->window);
+    app->command_label = create_control(app, L"STATIC", L"启动命令（实时预览）",
+                                         SS_LEFT, 0, 0);
+    app->command_edit = create_control(app, L"EDIT", L"",
+        ES_READONLY | ES_AUTOHSCROLL | WS_TABSTOP, WS_EX_CLIENTEDGE, 0);
+    app->copy_button = create_control(app, L"BUTTON", L"复制命令",
+        BS_PUSHBUTTON | WS_TABSTOP, 0, SC_GUI_ID_COPY_COMMAND);
     app->log_label = create_control(app, L"STATIC", L"运行日志",
                                     SS_LEFT, 0, 0);
     app->log_edit = create_control(app, L"EDIT", L"",
@@ -240,7 +215,7 @@ create_controls(struct sc_gui_app *app) {
                                    | ES_READONLY | WS_VSCROLL | WS_TABSTOP,
                                    WS_EX_CLIENTEDGE, 0);
     app->status_label = create_control(app, L"STATIC",
-                                       L"就绪。选择设备与模式后启动；运行中可修改设置并重启会话。",
+                                       L"就绪。未启用的设置使用 CLI 默认值。",
                                        SS_LEFT | SS_PATHELLIPSIS, 0, 0);
     app->start_button = create_control(app, L"BUTTON", L"启动",
                                        BS_DEFPUSHBUTTON | WS_TABSTOP, 0,
@@ -249,21 +224,13 @@ create_controls(struct sc_gui_app *app) {
                                       BS_PUSHBUTTON | WS_TABSTOP, 0,
                                       SC_GUI_ID_STOP);
 
-    SendMessageW(app->source_combo, CB_ADDSTRING, 0,
-                 (LPARAM) L"投影屏幕");
-    SendMessageW(app->source_combo, CB_ADDSTRING, 0,
-                 (LPARAM) L"相机");
-    SendMessageW(app->source_combo, CB_SETCURSEL, 0, 0);
-
-    SendMessageW(app->audio_check, BM_SETCHECK, BST_CHECKED, 0);
-    SendMessageW(app->control_check, BM_SETCHECK, BST_CHECKED, 0);
-    EnableWindow(app->camera_edit, FALSE);
     EnableWindow(app->stop_button, FALSE);
+    SendMessageW(app->log_edit, EM_SETLIMITTEXT, 4 * 1024 * 1024, 0);
+    SendMessageW(app->command_edit, EM_SETLIMITTEXT, 32767, 0);
 
     bool ok = app->device_label && app->device_combo && app->refresh_button
-           && app->source_label && app->source_combo && app->camera_label
-           && app->camera_edit && app->audio_check && app->control_check
-           && app->fullscreen_check && app->always_on_top_check
+           && app->heading && app->hint && app->options_view
+           && app->command_label && app->command_edit && app->copy_button
            && app->log_label && app->log_edit && app->status_label
            && app->start_button && app->stop_button;
     if (!ok) {
@@ -273,107 +240,59 @@ create_controls(struct sc_gui_app *app) {
     update_fonts(app, sc_win32_get_dpi(app->window));
     apply_fonts(app);
     if (!create_control_tooltips(app)) {
-        // Tooltips are supplemental; the form remains usable without them.
         SetWindowTextW(app->status_label, L"界面可用，但功能提示不可用。");
     }
     return true;
 }
 
 /**
- * Position every child control for the current client size.
+ * 根据客户区大小排列控件。
  *
- * @param app Application whose controls are arranged.
+ * @param app 主界面状态。
  */
 static void
 layout_controls(struct sc_gui_app *app) {
     RECT rect;
     GetClientRect(app->window, &rect);
     UINT dpi = sc_win32_get_dpi(app->window);
-    int margin = sc_win32_scale(18, dpi);
+    int margin = sc_win32_scale(20, dpi);
     int gap = sc_win32_scale(10, dpi);
-    int row_height = sc_win32_scale(28, dpi);
-    int label_width = sc_win32_scale(58, dpi);
-    int button_width = sc_win32_scale(82, dpi);
-    int width = rect.right;
-    int height = rect.bottom;
-
-    HDWP deferred = BeginDeferWindowPos(16);
+    int row = sc_win32_scale(28, dpi);
+    int button = sc_win32_scale(112, dpi);
+    int width = rect.right - margin * 2;
     int y = margin;
-    deferred = DeferWindowPos(deferred, app->device_label, NULL, margin, y,
-                              label_width, row_height, SWP_NOZORDER);
-    deferred = DeferWindowPos(deferred, app->device_combo, NULL,
-                              margin + label_width, y,
-                              width - margin * 2 - label_width * 2 - gap * 2
-                              - button_width,
-                              sc_win32_scale(180, dpi), SWP_NOZORDER);
-    deferred = DeferWindowPos(deferred, app->refresh_button, NULL,
-                              width - margin - button_width, y,
-                              button_width, row_height, SWP_NOZORDER);
-
-    y += row_height + gap;
-    deferred = DeferWindowPos(deferred, app->source_label, NULL, margin, y,
-                              label_width, row_height, SWP_NOZORDER);
-    int source_width = sc_win32_scale(148, dpi);
-    // A drop-down combo needs room for its closed row and the popup list.
-    int source_height = sc_win32_scale(180, dpi);
-    deferred = DeferWindowPos(deferred, app->source_combo, NULL,
-                              margin + label_width, y, source_width,
-                              source_height, SWP_NOZORDER);
-    int camera_label_x = margin + label_width + source_width + gap * 2;
-    deferred = DeferWindowPos(deferred, app->camera_label, NULL,
-                              camera_label_x, y, sc_win32_scale(58, dpi),
-                              row_height, SWP_NOZORDER);
-    int camera_edit_x = camera_label_x + sc_win32_scale(58, dpi);
-    deferred = DeferWindowPos(deferred, app->camera_edit, NULL, camera_edit_x,
-                              y, width - margin - camera_edit_x, row_height,
-                              SWP_NOZORDER);
-
-    y += row_height + gap;
-    int check_width = sc_win32_scale(116, dpi);
-    deferred = DeferWindowPos(deferred, app->audio_check, NULL, margin, y,
-                              check_width, row_height, SWP_NOZORDER);
-    deferred = DeferWindowPos(deferred, app->control_check, NULL,
-                              margin + check_width, y, check_width,
-                              row_height, SWP_NOZORDER);
-    deferred = DeferWindowPos(deferred, app->fullscreen_check, NULL,
-                              margin + check_width * 2, y, check_width,
-                              row_height, SWP_NOZORDER);
-    deferred = DeferWindowPos(deferred, app->always_on_top_check, NULL,
-                              margin + check_width * 3, y, check_width,
-                              row_height, SWP_NOZORDER);
-
-    y += row_height + gap * 2;
-    deferred = DeferWindowPos(deferred, app->log_label, NULL, margin, y,
-                              width - margin * 2, sc_win32_scale(20, dpi),
-                              SWP_NOZORDER);
-    y += sc_win32_scale(24, dpi);
-    int footer_height = sc_win32_scale(54, dpi);
-    int log_height = height - y - footer_height - margin;
-    if (log_height < sc_win32_scale(80, dpi)) {
-        log_height = sc_win32_scale(80, dpi);
-    }
-    deferred = DeferWindowPos(deferred, app->log_edit, NULL, margin, y,
-                              width - margin * 2, log_height, SWP_NOZORDER);
-
-    int footer_y = height - margin - row_height;
-    deferred = DeferWindowPos(deferred, app->status_label, NULL, margin,
-                              footer_y, width - margin * 2 - button_width * 2
-                              - gap * 2, row_height, SWP_NOZORDER);
-    deferred = DeferWindowPos(deferred, app->stop_button, NULL,
-                              width - margin - button_width * 2 - gap,
-                              footer_y, button_width, row_height,
-                              SWP_NOZORDER);
-    deferred = DeferWindowPos(deferred, app->start_button, NULL,
-                              width - margin - button_width, footer_y,
-                              button_width, row_height, SWP_NOZORDER);
-    EndDeferWindowPos(deferred);
+    MoveWindow(app->heading, margin, y, width, row, TRUE);
+    y += row;
+    MoveWindow(app->hint, margin, y, width, row, TRUE);
+    y += row + gap;
+    int label = sc_win32_scale(58, dpi);
+    MoveWindow(app->device_label, margin, y, label, row, TRUE);
+    MoveWindow(app->device_combo, margin + label, y,
+                width - label - button - gap, sc_win32_scale(220, dpi), TRUE);
+    MoveWindow(app->refresh_button, rect.right - margin - button, y, button, row, TRUE);
+    y += row + gap * 2;
+    int footer_y = rect.bottom - margin - row;
+    int log_height = sc_win32_scale(110, dpi);
+    int log_y = footer_y - gap - log_height;
+    int command_y = log_y - gap - row * 3;
+    MoveWindow(app->options_view, margin, y, width, command_y - gap - y, TRUE);
+    MoveWindow(app->command_label, margin, command_y, width, row, TRUE);
+    command_y += row;
+    MoveWindow(app->command_edit, margin, command_y, width - button - gap, row, TRUE);
+    MoveWindow(app->copy_button, rect.right - margin - button, command_y, button, row, TRUE);
+    MoveWindow(app->log_label, margin, command_y + row + gap, width, row - gap, TRUE);
+    MoveWindow(app->log_edit, margin, log_y, width, log_height, TRUE);
+    MoveWindow(app->status_label, margin, footer_y, width - button * 2 - gap * 2, row, TRUE);
+    MoveWindow(app->stop_button, rect.right - margin - button * 2 - gap,
+                footer_y, button, row, TRUE);
+    MoveWindow(app->start_button, rect.right - margin - button, footer_y, button, row, TRUE);
 }
 
 /**
- * Append text to the read-only log editor.
+ * 向只读日志框追加文本并写入日志文件。
  *
- * @param app Application containing the log editor.
- * @param text UTF-16 text to append.
+ * @param app 主界面状态。
+ * @param text 文本内容。
  */
 static void
 append_log(struct sc_gui_app *app, const wchar_t *text) {
@@ -385,10 +304,10 @@ append_log(struct sc_gui_app *app, const wchar_t *text) {
 }
 
 /**
- * Append each non-empty line from UTF-8 text to the GUI log.
+ * 将 UTF-8 文本中的非空行追加到日志。
  *
- * @param app Application containing the log editor.
- * @param text UTF-8 text containing zero or more lines.
+ * @param app 主界面状态。
+ * @param text 文本内容。
  */
 static void
 append_utf8_lines(struct sc_gui_app *app, const char *text) {
@@ -416,10 +335,10 @@ append_utf8_lines(struct sc_gui_app *app, const char *text) {
 }
 
 /**
- * Update the footer status text.
+ * 更新底部状态文字。
  *
- * @param app Application containing the status label.
- * @param text UTF-16 status text.
+ * @param app 主界面状态。
+ * @param text 文本内容。
  */
 static void
 set_status(struct sc_gui_app *app, const wchar_t *text) {
@@ -427,10 +346,10 @@ set_status(struct sc_gui_app *app, const wchar_t *text) {
 }
 
 /**
- * Read UTF-8 text from an edit control.
+ * 读取输入控件内容并转换为 UTF-8。
  *
- * @param control Edit or combo control to read.
- * @return Newly allocated UTF-8 text, or NULL on failure.
+ * @param control 目标控件。
+ * @return 新分配的 UTF-8 文本，失败时为 NULL。
  */
 static char *
 read_control_utf8(HWND control) {
@@ -446,20 +365,9 @@ read_control_utf8(HWND control) {
 }
 
 /**
- * Return true when the selected source is camera.
+ * 刷新 ADB 设备并更新设备列表。
  *
- * @param app Application containing the source combo.
- * @return true for camera mode.
- */
-static bool
-is_camera_selected(const struct sc_gui_app *app) {
-    return SendMessageW(app->source_combo, CB_GETCURSEL, 0, 0) == 1;
-}
-
-/**
- * Refresh adb devices and repopulate the device combo.
- *
- * @param app Application containing the device controls.
+ * @param app 主界面状态。
  */
 static void
 refresh_devices(struct sc_gui_app *app) {
@@ -532,10 +440,10 @@ refresh_devices(struct sc_gui_app *app) {
 }
 
 /**
- * Return the selected device serial, excluding its status suffix.
+ * 读取所选设备的序列号，移除状态后缀。
  *
- * @param app Application containing the device combo.
- * @return Newly allocated UTF-8 serial, or an empty string for auto-selection.
+ * @param app 主界面状态。
+ * @return 新分配的设备序列号，自动选择时为空字符串。
  */
 static char *
 read_selected_serial(struct sc_gui_app *app) {
@@ -544,7 +452,7 @@ read_selected_serial(struct sc_gui_app *app) {
         return strdup("");
     }
     if (selected == CB_ERR) {
-        return NULL;
+        return read_control_utf8(app->device_combo);
     }
 
     LRESULT item_data = SendMessageW(app->device_combo, CB_GETITEMDATA,
@@ -557,75 +465,172 @@ read_selected_serial(struct sc_gui_app *app) {
 }
 
 /**
- * Reflect the active session while keeping every setting editable.
+ * 根据会话状态更新启动与停止按钮。
  *
- * @param app Application whose action controls are updated.
+ * @param app 主界面状态。
  */
 static void
 update_session_controls(struct sc_gui_app *app) {
     bool running = app->process.running;
-    EnableWindow(app->camera_edit, is_camera_selected(app));
     EnableWindow(app->stop_button, running);
     SetWindowTextW(app->start_button, running ? L"应用并重启" : L"启动");
 }
 
 /**
- * Build and start a scrcpy child process from current controls.
- *
- * @param app Application containing the configuration and controls.
+ * 根据设备选择和功能设置更新命令预览。
+ * @param app 主界面状态。
+ */
+static void
+update_command_preview(struct sc_gui_app *app) {
+    char *serial = read_selected_serial(app);
+    if (!serial) {
+        return;
+    }
+    char *command = sc_gui_options_view_build_command(app->options_view,
+                                                      "scrcpy.exe", serial);
+    free(serial);
+    if (command) {
+        wchar_t *wide = sc_str_to_wchars(command);
+        if (wide) {
+            SetWindowTextW(app->command_edit, wide);
+            free(wide);
+        }
+        free(command);
+    }
+}
+
+/**
+ * 将参数检查诊断追加到界面和文件日志。
+ * @param userdata 接收诊断的主界面状态。
+ * @param category SDL 日志分类。
+ * @param priority SDL 日志级别。
+ * @param message 消息编号或诊断内容。
+ */
+static void SDLCALL
+validation_log(void *userdata, int category, SDL_LogPriority priority,
+                const char *message) {
+    (void) category;
+    (void) priority;
+    append_utf8_lines(userdata, message);
+}
+
+/**
+ * 使用 CLI 解析器检查参数和选项组合。
+ * @param app 主界面状态。
+ * @param command 已按 Windows 规则引用的 UTF-16 命令行。
+ * @return 参数值与组合均合法时返回 true。
+ */
+static bool
+validate_command(struct sc_gui_app *app, const wchar_t *command) {
+    int argc;
+    wchar_t **wide = CommandLineToArgvW(command, &argc);
+    if (!wide) {
+        return false;
+    }
+    char **argv = calloc((size_t) argc + 1, sizeof(*argv));
+    if (!argv) {
+        LocalFree(wide);
+        return false;
+    }
+    bool ok = true;
+    for (int i = 0; i < argc; ++i) {
+        argv[i] = sc_str_from_wchars(wide[i]);
+        if (!argv[i]) {
+            ok = false;
+            break;
+        }
+    }
+    LocalFree(wide);
+    if (ok) {
+        SDL_LogOutputFunction previous;
+        void *userdata;
+        SDL_GetLogOutputFunction(&previous, &userdata);
+        SDL_SetLogOutputFunction(validation_log, app);
+        struct scrcpy_cli_args args = { .opts = scrcpy_options_default };
+        ok = scrcpy_parse_args(&args, argc, argv);
+        SDL_SetLogOutputFunction(previous, userdata);
+    }
+    for (int i = 0; i < argc; ++i) {
+        free(argv[i]);
+    }
+    free(argv);
+    return ok;
+}
+
+/**
+ * 将预览命令以 Unicode 文本复制到剪贴板。
+ * @param app 主界面状态。
+ */
+static void
+copy_command(struct sc_gui_app *app) {
+    size_t size = ((size_t) GetWindowTextLengthW(app->command_edit) + 1)
+                  * sizeof(wchar_t);
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size);
+    if (!memory) {
+        return;
+    }
+    wchar_t *text = GlobalLock(memory);
+    if (!text) {
+        GlobalFree(memory);
+        return;
+    }
+    GetWindowTextW(app->command_edit, text, (int) (size / sizeof(wchar_t)));
+    GlobalUnlock(memory);
+    bool copied = false;
+    if (OpenClipboard(app->window)) {
+        if (EmptyClipboard()) {
+            copied = SetClipboardData(CF_UNICODETEXT, memory) != NULL;
+        }
+        CloseClipboard();
+    }
+    if (!copied) {
+        GlobalFree(memory);
+    }
+    set_status(app, copied ? L"启动命令已复制。" : L"无法访问剪贴板，请重试。");
+}
+
+/**
+ * 构建并检查当前参数，然后启动或重启会话。
+ * @param app 主界面状态。
  */
 static void
 start_session(struct sc_gui_app *app) {
     char *serial = read_selected_serial(app);
-    char *camera_id = read_control_utf8(app->camera_edit);
     wchar_t executable_w[32768];
-    DWORD executable_len = GetModuleFileNameW(NULL, executable_w,
-                                              sizeof(executable_w)
-                                              / sizeof(executable_w[0]));
-    if (!serial || !camera_id || !executable_len
-            || executable_len >= ARRAY_LEN(executable_w)) {
+    DWORD length = GetModuleFileNameW(NULL, executable_w, ARRAY_LEN(executable_w));
+    if (!serial || !length || length >= ARRAY_LEN(executable_w)) {
         free(serial);
-        free(camera_id);
         set_status(app, L"无法读取启动参数。");
         return;
     }
-
     char *executable = sc_str_from_wchars(executable_w);
-    if (!executable) {
-        free(serial);
-        free(camera_id);
-        set_status(app, L"内存不足。");
-        return;
-    }
-
-    struct sc_gui_command_config config = {
-        .serial = serial,
-        .camera = is_camera_selected(app),
-        .camera_id = camera_id,
-        .audio = SendMessageW(app->audio_check, BM_GETCHECK, 0, 0)
-                 == BST_CHECKED,
-        .control = SendMessageW(app->control_check, BM_GETCHECK, 0, 0)
-                   == BST_CHECKED,
-        .fullscreen = SendMessageW(app->fullscreen_check, BM_GETCHECK, 0, 0)
-                      == BST_CHECKED,
-        .always_on_top =
-            SendMessageW(app->always_on_top_check, BM_GETCHECK, 0, 0)
-            == BST_CHECKED,
-    };
-    char *command = sc_gui_command_build(executable, &config);
+    char *command = executable
+        ? sc_gui_options_view_build_command(app->options_view, executable, serial)
+        : NULL;
     free(serial);
-    free(camera_id);
     free(executable);
     if (!command) {
         set_status(app, L"无法构建启动命令。");
         return;
     }
-
     wchar_t *command_w = sc_str_to_wchars(command);
     if (!command_w) {
         free(command);
         set_status(app, L"内存不足。");
         return;
+    }
+
+    if (wcslen(command_w) >= 32767 || !validate_command(app, command_w)) {
+        append_log(app, L"参数检查失败。请查看上方诊断；当前会话保持运行。");
+        set_status(app, L"参数无效或命令过长，请检查日志并修改设置。");
+        free(command_w);
+        free(command);
+        return;
+    }
+    if (app->process.running) {
+        append_log(app, L"正在应用新设置并重启会话。");
+        sc_gui_process_stop(&app->process);
+        update_session_controls(app);
     }
 
     size_t command_log_size = wcslen(command_w) + 3;
@@ -658,9 +663,9 @@ start_session(struct sc_gui_app *app) {
 }
 
 /**
- * Stop the active scrcpy child process.
+ * 停止当前运行的 scrcpy 子进程。
  *
- * @param app Application owning the process.
+ * @param app 主界面状态。
  */
 static void
 stop_session(struct sc_gui_app *app) {
@@ -674,30 +679,32 @@ stop_session(struct sc_gui_app *app) {
 }
 
 /**
- * Handle main-window command notifications.
+ * 处理主窗口控件的操作通知。
  *
- * @param app Application receiving the command.
- * @param id Control identifier.
- * @param notification Control notification code.
+ * @param app 主界面状态。
+ * @param id 控件编号。
+ * @param notification 控件通知编号。
  */
 static void
 handle_command(struct sc_gui_app *app, int id, int notification) {
-    if (notification != BN_CLICKED && notification != CBN_SELCHANGE) {
+    if (id == SC_GUI_ID_DEVICE
+            && (notification == CBN_SELCHANGE || notification == CBN_EDITCHANGE)) {
+        update_command_preview(app);
+        return;
+    }
+    if (notification != BN_CLICKED) {
         return;
     }
 
     switch (id) {
         case SC_GUI_ID_REFRESH:
             refresh_devices(app);
+            update_command_preview(app);
             break;
-        case SC_GUI_ID_SOURCE:
-            EnableWindow(app->camera_edit, is_camera_selected(app));
+        case SC_GUI_ID_COPY_COMMAND:
+            copy_command(app);
             break;
         case SC_GUI_ID_START:
-            if (app->process.running) {
-                append_log(app, L"正在应用新设置并重启会话。");
-                stop_session(app);
-            }
             start_session(app);
             break;
         case SC_GUI_ID_STOP:
@@ -709,13 +716,13 @@ handle_command(struct sc_gui_app *app, int id, int notification) {
 }
 
 /**
- * Main window procedure for the GUI and its process notifications.
+ * 处理主窗口消息与子进程通知。
  *
- * @param window Window receiving the message.
- * @param message Windows message identifier.
- * @param wparam Message-specific first parameter.
- * @param lparam Message-specific second parameter.
- * @return Message-specific result.
+ * @param window 接收消息的窗口。
+ * @param message 消息编号或诊断内容。
+ * @param wparam 消息的第一个参数。
+ * @param lparam 消息的第二个参数。
+ * @return 消息处理结果。
  */
 static LRESULT CALLBACK
 window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -736,6 +743,7 @@ window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
             }
             layout_controls(app);
             refresh_devices(app);
+            update_command_preview(app);
             return 0;
         case WM_SIZE:
             if (app && wparam != SIZE_MINIMIZED) {
@@ -745,8 +753,8 @@ window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
         case WM_GETMINMAXINFO: {
             MINMAXINFO *info = (MINMAXINFO *) lparam;
             UINT dpi = app ? sc_win32_get_dpi(window) : 96;
-            info->ptMinTrackSize.x = sc_win32_scale(620, dpi);
-            info->ptMinTrackSize.y = sc_win32_scale(470, dpi);
+            info->ptMinTrackSize.x = sc_win32_scale(1040, dpi);
+            info->ptMinTrackSize.y = sc_win32_scale(820, dpi);
             return 0;
         }
         case WM_DPICHANGED: {
@@ -764,6 +772,9 @@ window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
             layout_controls(app);
             return 0;
         }
+        case SC_GUI_WM_OPTIONS_CHANGED:
+            update_command_preview(app);
+            return 0;
         case WM_COMMAND:
             if (app) {
                 handle_command(app, LOWORD(wparam), HIWORD(wparam));
@@ -850,7 +861,7 @@ sc_gui_run(void) {
                                   SC_GUI_WINDOW_TITLE,
                                   WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                                   CW_USEDEFAULT, CW_USEDEFAULT,
-                                  780, 640, NULL, NULL,
+                                  1180, 900, NULL, NULL,
                                   GetModuleHandleW(NULL), &app);
     if (!window) {
         sc_gui_file_log_close(&app.file_log);
@@ -858,8 +869,8 @@ sc_gui_run(void) {
     }
 
     UINT initial_dpi = sc_win32_get_dpi(window);
-    SetWindowPos(window, NULL, 0, 0, sc_win32_scale(780, initial_dpi),
-                 sc_win32_scale(640, initial_dpi),
+    SetWindowPos(window, NULL, 0, 0, sc_win32_scale(1180, initial_dpi),
+                 sc_win32_scale(900, initial_dpi),
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 
     if (file_log_ok) {

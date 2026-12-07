@@ -4,9 +4,9 @@
 #include "common.h"
 
 /**
- * Run the Windows desktop GUI until its main window closes.
+ * 运行 Windows 图形界面，直到主窗口关闭。
  *
- * @return Process exit code.
+ * @return 进程退出码。
  */
 int
 sc_gui_run(void);

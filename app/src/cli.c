@@ -1078,6 +1078,27 @@ static const struct sc_option options[] = {
     },
 };
 
+bool
+sc_cli_get_option(size_t index, struct sc_cli_option *option) {
+    for (size_t i = 0; i < ARRAY_LEN(options); ++i) {
+        const struct sc_option *entry = &options[i];
+        if (!entry->longopt || !entry->text) {
+            continue;
+        }
+        if (index--) {
+            continue;
+        }
+        *option = (struct sc_cli_option) {
+            .name = entry->longopt,
+            .argdesc = entry->argdesc,
+            .text = entry->text,
+            .optional_arg = entry->optional_arg,
+        };
+        return true;
+    }
+    return false;
+}
+
 static const struct sc_shortcut shortcuts[] = {
     {
         .shortcuts = { "MOD+q" },

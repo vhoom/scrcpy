@@ -4,29 +4,27 @@
 #include "common.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 
 /**
- * Describes the user-selectable options used to start a scrcpy session.
+ * 一项显式选择的 CLI 选项。
  */
-struct sc_gui_command_config {
-    const char *serial; // UTF-8 device serial, or an empty string
-    bool camera; // true to capture a camera, false to mirror the display
-    const char *camera_id; // UTF-8 camera identifier, or an empty string
-    bool audio; // true to enable audio playback
-    bool control; // true to enable keyboard and mouse control
-    bool fullscreen; // true to start the video window fullscreen
-    bool always_on_top; // true to keep the video window above other windows
+struct sc_gui_command_option {
+    const char *name; // 不带前导短横线的长选项名称
+    const char *value; // UTF-8 参数值；开关或省略参数时为 NULL
 };
 
 /**
- * Build a Windows command line for a scrcpy child process.
+ * 构建 scrcpy 子进程的 Windows 命令行。
  *
- * @param executable UTF-8 path to the executable to launch.
- * @param config User-selected command options.
- * @return Newly allocated UTF-8 command line, or NULL on allocation failure.
+ * @param executable UTF-8 可执行文件路径。
+ * @param options 选项集合。
+ * @param count 选项数量。
+ * @return 新分配的 UTF-8 命令行，分配失败时为 NULL。
  */
 char *
 sc_gui_command_build(const char *executable,
-                     const struct sc_gui_command_config *config);
+                     const struct sc_gui_command_option *options,
+                     size_t count);
 
 #endif

@@ -1,6 +1,13 @@
 name: Build
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'app/src/cli.*'
+      - 'app/src/win/gui/**'
+      - 'app/meson.build'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
     inputs:
       name:
@@ -45,6 +52,12 @@ jobs:
           sudo apt update
           sudo apt install -y meson ninja-build nasm \
              mingw-w64 mingw-w64-tools libz-mingw-w64-dev
+
+      - name: Cache Windows dependencies
+        uses: actions/cache@v4
+        with:
+          path: app/deps/work
+          key: win64-deps-${{ runner.os }}-${{ hashFiles('app/deps/*.sh', 'app/deps/*.txt', 'app/deps/*.patch') }}
 
       - name: Build
         run: release/build_windows.sh 64
