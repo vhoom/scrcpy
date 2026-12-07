@@ -1,146 +1,127 @@
-# Mouse
+# 鼠标
 
-Several mouse input modes are available:
+支持多种鼠标输入模式：
 
- - `--mouse=sdk` (default)
- - `--mouse=uhid` (or `-M`): simulates a physical HID mouse using the UHID
-   kernel module on the device
- - `--mouse=aoa`: simulates a physical HID mouse using the AOAv2 protocol
+ - `--mouse=sdk`（默认）
+ - `--mouse=uhid`（或 `-M`）：使用设备上的 UHID 内核模块模拟物理 HID 鼠标
+ - `--mouse=aoa`：使用 AOAv2 协议模拟物理 HID 鼠标
  - `--mouse=disabled`
 
 
-## SDK mouse
+## SDK 鼠标
 
-In this mode (`--mouse=sdk`, or if the parameter is omitted), mouse input events
-are injected at the Android API level with absolute coordinates.
+在该模式（`--mouse=sdk`，或省略参数）下，鼠标输入事件会以绝对坐标通过 Android API 注入。
 
-Note that on some devices, an additional option must be enabled in developer
-options for this mouse mode to work. See
-[prerequisites](/README.md#prerequisites).
+注意：在某些设备上，必须在开发者选项中启用额外选项，该鼠标模式才能工作。详情参见[前置条件](/README.md#prerequisites)。
 
-### Mouse hover
+### 鼠标悬停
 
-By default, mouse hover (mouse motion without any clicks) events are forwarded
-to the device. This can be disabled with:
+默认情况下，鼠标悬停（不点击时移动鼠标）事件会转发到设备。可以通过以下参数禁用：
 
 ```bash
 scrcpy --no-mouse-hover
 ```
 
-## Physical mouse simulation
+<a id="physical-mouse-simulation"></a>
+## 模拟物理鼠标
 
-Two modes allow to simulate a physical HID mouse on the device.
+有两种模式可以在设备上模拟物理 HID 鼠标。
 
-In these modes, the computer mouse is "captured": the mouse pointer disappears
-from the computer and appears on the Android device instead.
+在这些模式中，电脑鼠标会被“捕获”：鼠标指针从电脑上消失，并显示在 Android 设备上。
 
-The [shortcut mod](shortcuts.md) (either <kbd>Alt</kbd> or <kbd>Super</kbd> by
-default) toggle (disable or enable) the mouse capture. Use one of them to give
-the control of the mouse back to the computer.
+使用[快捷键修饰键](shortcuts.md)（默认是 <kbd>Alt</kbd> 或 <kbd>Super</kbd>）切换鼠标捕获状态（禁用或启用）。按其中一个键即可将鼠标控制权交还电脑。
 
 
 ### UHID
 
-This mode simulates a physical HID mouse using the [UHID] kernel module on the
-device.
+该模式使用设备上的 [UHID] 内核模块模拟物理 HID 鼠标。
 
 [UHID]: https://kernel.org/doc/Documentation/hid/uhid.txt
 
-To enable UHID mouse, use:
+要启用 UHID 鼠标，请运行：
 
 ```bash
 scrcpy --mouse=uhid
-scrcpy -M  # short version
+scrcpy -M  # 简写形式
 ```
 
-Note: UHID may not work on old Android versions due to permission errors.
+注意：由于权限错误，UHID 在旧版 Android 上可能无法使用。
 
 
 ### AOA
 
-This mode simulates a physical HID mouse using the [AOAv2] protocol.
+该模式使用 [AOAv2] 协议模拟物理 HID 鼠标。
 
 [AOAv2]: https://source.android.com/devices/accessories/aoa2#hid-support
 
-To enable AOA mouse, use:
+要启用 AOA 鼠标，请运行：
 
 ```bash
 scrcpy --mouse=aoa
 ```
 
-Contrary to the other modes, it works at the USB level directly (so it only
-works over USB).
+与其他模式不同，该模式直接工作在 USB 层，因此只能通过 USB 使用。
 
-It does not use the scrcpy server, and does not require `adb` (USB debugging).
-Therefore, it is possible to control the device (but not mirror) even with USB
-debugging disabled (see [OTG](otg.md)).
+该模式不使用 scrcpy 服务端，也不要求 `adb`（USB 调试）。因此，即使 USB 调试已关闭，也可以控制设备（但不能投屏），详情参见 [OTG](otg.md)。
 
-Note: On Windows, it may only work in [OTG mode](otg.md), not while mirroring
-(it is not possible to open a USB device if it is already open by another
-process like the _adb daemon_).
+注意：在 Windows 上，该模式可能只能在 [OTG 模式](otg.md)下使用；投屏期间无法使用，因为如果 USB 设备已被其他进程打开（例如 _adb daemon_），便无法再次打开它。
 
 
-## Mouse bindings
+<a id="mouse-bindings"></a>
+## 鼠标按键绑定
 
-By default, with SDK mouse:
- - right-click triggers `BACK` (or `POWER` on)
- - middle-click triggers `HOME`
- - the 4th click triggers `APP_SWITCH`
- - the 5th click expands the notification panel
+默认情况下，在使用 SDK 鼠标时：
 
-The secondary clicks may be forwarded to the device instead by pressing the
-<kbd>Shift</kbd> key (e.g. <kbd>Shift</kbd>+right-click injects a right click to
-the device).
+ - 右键触发 `BACK`（如果屏幕关闭则开机）
+ - 中键触发 `HOME`
+ - 第 4 个按键触发 `APP_SWITCH`
+ - 第 5 个按键展开通知面板
 
-In AOA and UHID mouse modes, the default bindings are reversed: all clicks are
-forwarded by default, and pressing <kbd>Shift</kbd> gives access to the
-shortcuts (since the cursor is handled on the device side, it makes more sense
-to forward all mouse buttons by default in these modes).
+按住 <kbd>Shift</kbd> 时，次级鼠标按键会改为直接转发到设备（例如 <kbd>Shift</kbd>+右键会向设备注入一次右键）。
 
-The shortcuts can be configured using `--mouse-bind=xxxx:xxxx` for any mouse
-mode. The argument must be one or two sequences (separated by `:`) of exactly 4
-characters, one for each secondary click:
+在 AOA 和 UHID 鼠标模式中，默认绑定相反：所有按键默认都会转发，按住 <kbd>Shift</kbd> 才能使用快捷键（由于光标由设备处理，在这些模式下默认转发所有鼠标按键更合理）。
+
+任何鼠标模式都可以通过 `--mouse-bind=xxxx:xxxx` 配置快捷键。参数必须是由 `:` 分隔的一到两个序列，每个序列恰好包含 4 个字符，分别对应每个次级鼠标按键：
 
 ```
-                  .---- Shift + right click
-       SECONDARY  |.--- Shift + middle click
-        BINDINGS  ||.-- Shift + 4th click
-                  |||.- Shift + 5th click
+                  .---- Shift + 右键
+       次级       |.--- Shift + 中键
+       绑定       ||.-- Shift + 第 4 键
+                  |||.- Shift + 第 5 键
                   ||||
                   vvvv
 --mouse-bind=xxxx:xxxx
              ^^^^
              ||||
-   PRIMARY   ||| `- 5th click
-  BINDINGS   || `-- 4th click
-             | `--- middle click
-              `---- right click
+   主要      ||| `- 第 5 键
+   绑定      || `-- 第 4 键
+             | `--- 中键
+              `---- 右键
 ```
 
-Each character must be one of the following:
+每个字符必须是以下之一：
 
- - `+`: forward the click to the device
- - `-`: ignore the click
- - `b`: trigger shortcut `BACK` (or turn screen on if off)
- - `h`: trigger shortcut `HOME`
- - `s`: trigger shortcut `APP_SWITCH`
- - `n`: trigger shortcut "expand notification panel"
+ - `+`：将按键转发到设备
+ - `-`：忽略该按键
+ - `b`：触发快捷键 `BACK`（如果屏幕关闭则打开屏幕）
+ - `h`：触发快捷键 `HOME`
+ - `s`：触发快捷键 `APP_SWITCH`
+ - `n`：触发“展开通知面板”快捷键
 
-For example:
+例如：
 
 ```bash
-scrcpy --mouse-bind=bhsn:++++  # the default mode for SDK mouse
-scrcpy --mouse-bind=++++:bhsn  # the default mode for AOA and UHID
-scrcpy --mouse-bind=++bh:++sn  # forward right and middle clicks,
-                               # use 4th and 5th for BACK and HOME,
-                               # use Shift+4th and Shift+5th for APP_SWITCH
-                               # and expand notification panel
+scrcpy --mouse-bind=bhsn:++++  # SDK 鼠标的默认模式
+scrcpy --mouse-bind=++++:bhsn  # AOA 和 UHID 鼠标的默认模式
+scrcpy --mouse-bind=++bh:++sn  # 转发右键和中键，
+                               # 使用第 4、5 键触发 BACK 和 HOME，
+                               # 使用 Shift+第 4、5 键触发 APP_SWITCH
+                               # 和展开通知面板
 ```
 
-The second sequence of bindings may be omitted. In that case, it is the same as
-the first one:
+第二组绑定可以省略。此时它等同于第一组：
 
 ```bash
 scrcpy --mouse-bind=bhsn
-scrcpy --mouse-bind=bhsn:bhsn  # equivalent
+scrcpy --mouse-bind=bhsn:bhsn  # 等价
 ```

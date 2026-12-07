@@ -3,3 +3,5 @@ WORK_DIR="$PWD/work"
 OUTPUT_DIR="$PWD/output"
 
 VERSION="${VERSION:-$(git describe --tags --always)}"
+# Branch names may contain '/', which is not valid in generated filenames.
+VERSION="${VERSION//\//-}"

@@ -85,6 +85,15 @@ if host_machine.system() == 'windows'
     src += [
         'src/util/command.c',
         'src/sys/win/file.c',
+        'src/win/gui/gui_app.c',
+        'src/win/gui/gui_command.c',
+        'src/win/gui/gui_device.c',
+        'src/win/gui/gui_file_log.c',
+        'src/win/gui/gui_process.c',
+        'src/win/gui/gui_text.c',
+        'src/win/gui/gui_tooltip.c',
+        'src/win/titlebar.c',
+        'src/win/win32_util.c',
         'src/sys/win/process.c',
         windows.compile_resources('scrcpy-windows.rc'),
     ]
@@ -177,6 +186,7 @@ endif
 if host_machine.system() == 'windows'
     dependencies += cc.find_library('mingw32')
     dependencies += cc.find_library('ws2_32')
+    dependencies += cc.find_library('comctl32')
 endif
 
 check_functions = [

@@ -1,374 +1,288 @@
-# scrcpy for developers
+<a id="develop"></a>
+# scrcpy 开发者文档
 
-## Overview
+<a id="overview"></a>
+## 概述
 
-This application is composed of two parts:
- - the server (`scrcpy-server`), to be executed on the device,
- - the client (the `scrcpy` binary), executed on the host computer.
+应用程序由两部分组成：
 
-The client is responsible to push the server to the device and start its
-execution.
+- 运行在 Android 设备上的服务端（`scrcpy-server`）；
+- 运行在电脑上的客户端（`scrcpy.exe`）。
 
-The client and the server establish communication using separate sockets for
-video, audio and controls. Any of them may be disabled (but not all), so
-there are 1, 2 or 3 socket(s).
+客户端负责将服务端推送到设备并启动它。
 
-The server initially sends the device name on the first socket (it is used for
-the scrcpy window title), then each socket is used for its own purpose. All
-reads and writes are performed from a dedicated thread for each socket, both on
-the client and on the server.
+客户端与服务端通过相互独立的 socket 传输视频、音频和控制数据。可以关闭其中任意一种，但不能全部关闭，因此实际会建立 1 至 3 个 socket。
 
-If video is enabled, then the server sends a raw video stream (H.264 by default)
-of the device screen, with some additional headers for each packet. The client
-decodes the video frames, and displays them as soon as possible, without
-buffering (unless `--video-buffer=delay` is specified) to minimize latency. The
-client is not aware of the device rotation (which is handled by the server), it
-just knows the dimensions of the video frames it receives.
+服务端会先在第一个 socket 上发送设备名称（用于 scrcpy 窗口标题），之后每个 socket 只承担各自的工作。客户端和服务端都会为每个 socket 使用独立线程完成读写。
 
-Similarly, if audio is enabled, then the server sends a raw audio stream (OPUS
-by default) of the device audio output (or the microphone if
-`--audio-source=mic` is specified), with some additional headers for each
-packet. The client decodes the stream, attempts to keep a minimal latency by
-maintaining an average buffering. The [blog post][scrcpy2] of the scrcpy 2.0
-release gives more details about the audio feature.
+启用视频后，服务端会发送设备屏幕的原始视频流（默认 H.264），并在每个数据包前附加头部。客户端解码视频帧后会尽快显示，默认不缓冲；如果指定 `--video-buffer=delay`，则会引入缓冲。这样可以尽量降低延迟。设备旋转由服务端处理，客户端只关心收到的视频帧尺寸。
 
-If control is enabled, then the client captures relevant keyboard and mouse
-events, that it transmits to the server, which injects them to the device. This
-is the only socket which is used in both direction: input events are sent from
-the client to the device, and when the device clipboard changes, the new content
-is sent from the device to the client to support seamless copy-paste.
+启用音频后，服务端会发送设备音频输出的原始音频流（默认 OPUS）；如果指定 `--audio-source=mic`，则改为发送麦克风输入。客户端解码音频流，并通过维持平均缓冲来控制延迟。scrcpy 2.0 发布时的[博客文章][scrcpy2]对音频功能有更详细的说明。
+
+启用控制后，客户端会捕获相关的键盘和鼠标事件并发送到服务端，由服务端注入设备。控制 socket 是唯一双向使用的连接：输入事件从客户端发往设备；设备剪贴板变化时，新内容会从设备发往客户端，从而实现无缝复制粘贴。
 
 [scrcpy2]: https://blog.rom1v.com/2023/03/scrcpy-2-0-with-audio/
 
-Note that the client-server roles are expressed at the application level:
+客户端与服务端的角色是按应用层职责划分的：
 
- - the server _serves_ video and audio streams, and handle requests from the
-   client,
- - the client _controls_ the device through the server.
+- 服务端提供视频和音频流，并处理客户端请求；
+- 客户端通过服务端控制设备。
 
-However, by default (when `--force-adb-forward` is not set), the roles are
-reversed at the network level:
+但默认情况下（未设置 `--force-adb-forward` 时），网络层角色会反过来：
 
- - the client opens a server socket and listen on a port before starting the
-   server,
- - the server connects to the client.
+- 客户端先打开服务端 socket 并监听端口，然后启动服务端；
+- 服务端再连接到客户端。
 
-This role inversion guarantees that the connection will not fail due to race
-conditions without polling.
+这种角色反转可以避免轮询，并消除竞态条件导致的连接失败。
 
+<a id="server"></a>
+## 服务端
 
-## Server
+<a id="privileges"></a>
+### 权限
 
+捕获屏幕需要相应权限，这些权限由 `shell` 用户获得。
 
-### Privileges
-
-Capturing the screen requires some privileges, which are granted to `shell`.
-
-The server is a Java application (with a [`public static void main(String...
-args)`][main] method), compiled against the Android framework, and executed as
-`shell` on the Android device.
+服务端是一个 Java 应用程序，包含 [`public static void main(String... args)`][main] 入口，针对 Android 框架编译，并以 `shell` 用户在 Android 设备上运行。
 
 [main]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/Server.java#L212
 
-To run such a Java application, the classes must be [_dexed_][dex] (typically,
-to `classes.dex`). If `my.package.MainClass` is the main class, compiled to
-`classes.dex`, pushed to the device in `/data/local/tmp`, then it can be run
-with:
+运行这样的 Java 应用时，类文件必须先进行 [_dex_ 处理][dex]，通常会生成 `classes.dex`。如果入口类为 `my.package.MainClass`，编译结果为 `classes.dex`，并且已推送到设备的 `/data/local/tmp`，可以这样启动：
 
     adb shell CLASSPATH=/data/local/tmp/classes.dex app_process / my.package.MainClass
 
-_The path `/data/local/tmp` is a good candidate to push the server, since it's
-readable and writable by `shell`, but not world-writable, so a malicious
-application may not replace the server just before the client executes it._
+`/data/local/tmp` 适合放置服务端：`shell` 用户可以读写该目录，但其他应用不能写入，因此恶意应用无法在客户端执行服务端前将其替换。
 
-Instead of a raw _dex_ file, `app_process` accepts a _jar_ containing
-`classes.dex` (e.g. an [APK]). For simplicity, and to benefit from the gradle
-build system, the server is built to an (unsigned) APK (renamed to
-`scrcpy-server.jar`).
+`app_process` 除原始 _dex_ 文件外，也接受包含 `classes.dex` 的 _jar_ 文件（例如 [APK]）。为了简化构建并利用 Gradle，服务端会构建为未签名 APK，再重命名为 `scrcpy-server.jar`。
 
 [dex]: https://en.wikipedia.org/wiki/Dalvik_(software)
 [apk]: https://en.wikipedia.org/wiki/Android_application_package
 
+<a id="hidden-methods"></a>
+### 隐藏方法
 
-### Hidden methods
+虽然服务端是针对 Android 框架编译的，但 Android 框架中的[隐藏][hidden]方法和类不能直接访问，而且不同 Android 版本的实现可能不同。
 
-Although compiled against the Android framework, [hidden] methods and classes are
-not directly accessible (and they may differ from one Android version to
-another).
-
-They can be called using reflection though. The communication with hidden
-components is provided by [_wrappers_ classes][wrappers] and [aidl].
+这些隐藏组件可以通过反射调用。与隐藏组件通信的功能由 [_wrapper_ 类][wrappers]和 [AIDL] 提供。
 
 [hidden]: https://stackoverflow.com/a/31908373/1987178
 [wrappers]: https://github.com/Genymobile/scrcpy/tree/master/server/src/main/java/com/genymobile/scrcpy/wrappers
 [aidl]: https://github.com/Genymobile/scrcpy/tree/master/server/src/main/aidl
 
+<a id="execution"></a>
+### 启动方式
 
-
-### Execution
-
-The server is started by the client basically by executing the following
-commands:
+客户端大致通过以下命令启动服务端：
 
 ```bash
 adb push scrcpy-server /data/local/tmp/scrcpy-server.jar
 adb forward tcp:27183 localabstract:scrcpy
-adb shell CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server 4.0
+adb shell CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server 5.0.1
 ```
 
-The first argument (`4.0` in the example) is the client scrcpy version. The
-server fails if the client and the server do not have the exact same version.
-The protocol between the client and the server may change from version to
-version (see [protocol](#protocol) below), and there is no backward or forward
-compatibility (there is no point to use different client and server versions).
-This check allows to detect misconfiguration (running an older or newer server
-by mistake).
+第一个参数（示例中的 `5.0.1`）是客户端版本。客户端与服务端版本必须完全一致，否则服务端会拒绝运行。客户端和服务端之间的协议可能随版本变化（参见下文的[协议](#protocol)），既不保证向后兼容，也不保证向前兼容。使用不同版本没有实际意义。这项检查可以及时发现误用旧版或新版服务端等配置错误。
 
-It is followed by any number of arguments, in the form of `key=value` pairs.
-Their order is irrelevant. The possible keys and associated value types can be
-found in the [server][server-options] and [client][client-options] code.
+版本参数之后可以传入任意数量的 `key=value` 参数，参数顺序不影响结果。可用键及其值类型可查看[服务端][server-options]和[客户端][client-options]代码。
 
 [server-options]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/Options.java#L339
 [client-options]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/app/src/server.c#L265
 
-For example, if we execute `scrcpy -m1920 --no-audio`, then the server
-execution will look like this:
+例如执行 `scrcpy -m1920 --no-audio` 时，服务端启动命令大致如下：
 
 ```bash
-# scid is a random number to identify different clients running on the same device
-adb shell CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server 4.0 scid=12345678 log_level=info audio=false max_size=1920
+# scid 是用于区分同一设备上多个客户端的随机标识
+adb shell CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server 5.0.1 scid=12345678 log_level=info audio=false max_size=1920
 ```
 
-### Components
+<a id="components"></a>
+### 组件
 
-When executed, its [`main()`][main] method is executed (on the "main" thread).
-It parses the arguments, establishes the connection with the client and starts
-the other "components":
- - the **video** streamer: it captures the video screen and send encoded video
-   packets on the _video_ socket (from the _video_ thread).
- - the **audio** streamer: it uses several threads to capture raw packets,
-   submits them to encoding and retrieve encoded packets, which it sends on the
-   _audio_ socket.
- - the **controller**: it receives _control messages_ (typically input events)
-   on the _control_ socket from one thread, and sends _device messages_ (e.g. to
-   transmit the device clipboard content to the client) on the same _control
-   socket_ from another thread. Thus, the _control_ socket is used in both
-   directions (contrary to the _video_ and _audio_ sockets).
+服务端启动后会在主线程执行 [`main()`][main]。该方法解析参数、与客户端建立连接，并启动以下组件：
 
+- **视频流组件**：捕获屏幕，在视频线程中通过 _video_ socket 发送编码后的视频包；
+- **音频流组件**：使用多个线程捕获原始音频包，将其交给编码器，再通过 _audio_ socket 发送编码后的音频包；
+- **控制器**：一个线程从 _control_ socket 读取控制消息（通常是输入事件），另一个线程通过同一个 socket 发送设备消息（例如向客户端发送设备剪贴板内容）。因此 _control_ socket 是双向的，而 _video_ 和 _audio_ socket 只单向传输。
 
-### Screen video encoding
+<a id="screen-video-encoding"></a>
+### 屏幕视频编码
 
-The screen capture is managed by [`ScreenCapture`] and the encoding is performed
-by [`SurfaceEncoder`].
+屏幕捕获由 [`ScreenCapture`] 管理，视频编码由 [`SurfaceEncoder`] 完成。
 
-The video is encoded using the [`MediaCodec`] API. The codec encodes the content
-of a `Surface` associated to the display, and writes the encoding packets to the
-client (on the _video_ socket).
+视频通过 [`MediaCodec`] API 编码。编码器读取与显示画面关联的 `Surface`，并将编码后的数据包通过 _video_ socket 发送给客户端。
 
 [`ScreenCapture`]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/video/ScreenCapture.java
 [`SurfaceEncoder`]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/video/SurfaceEncoder.java
 [`MediaCodec`]: https://developer.android.com/reference/android/media/MediaCodec.html
 
-On device rotation (or folding), the encoding session is reset and restarted.
+设备旋转或折叠时，编码会话会重置并重新启动。
 
-New frames are produced only when changes occur on the surface. This avoids to
-send unnecessary frames, but by default there might be drawbacks:
+只有画面发生变化时才会生成新帧，从而避免发送不必要的帧。但默认行为会产生两个问题：
 
- - it does not send any frame on start if the device screen does not change,
- - after fast motion changes, the last frame may have poor quality.
+- 启动后如果屏幕没有变化，不会发送任何帧；
+- 快速动态变化结束后，最后一帧的画质可能较差。
 
-Both problems are [solved][repeat] by the flag
-[`KEY_REPEAT_PREVIOUS_FRAME_AFTER`][repeat-flag].
+通过 [`KEY_REPEAT_PREVIOUS_FRAME_AFTER`][repeat-flag] 标志，可以[解决][repeat]这两个问题。
 
 [repeat]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/video/SurfaceEncoder.java#L313-L314
 [repeat-flag]: https://developer.android.com/reference/android/media/MediaFormat.html#KEY_REPEAT_PREVIOUS_FRAME_AFTER
 
+<a id="audio-encoding"></a>
+### 音频编码
 
-### Audio encoding
+类似地，音频通过 [`AudioRecord`] [捕获][captured]，并通过 [`MediaCodec`] 的异步 API [编码][encoded]。
 
-Similarly, the audio is [captured] using an [`AudioRecord`], and [encoded] using
-the [`MediaCodec`] asynchronous API.
-
-More details are available on the [blog post][scrcpy2] introducing the audio feature.
+介绍音频功能的[博客文章][scrcpy2]提供了更多细节。
 
 [captured]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/audio/AudioDirectCapture.java
 [encoded]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/audio/AudioEncoder.java
 [`AudioRecord`]: https://developer.android.com/reference/android/media/AudioRecord
 
+<a id="input-events-injection"></a>
+### 输入事件注入
 
-### Input events injection
+客户端发送的控制消息由 [`Controller`] 在独立线程中接收。输入事件包括：
 
-_Control messages_ are received from the client by the [`Controller`] (run in a
-separate thread). There are several types of input events:
- - keycode (cf [`KeyEvent`]),
- - text (special characters may not be handled by keycodes directly),
- - mouse motion/click,
- - mouse scroll,
- - other commands (e.g. to switch the screen on or to copy the clipboard).
+- 按键码（参见 [`KeyEvent`]）；
+- 文本（部分特殊字符无法直接通过按键码处理）；
+- 鼠标移动和点击；
+- 鼠标滚轮；
+- 其他命令（例如点亮屏幕或复制剪贴板）。
 
-Some of them need to inject input events to the system. To do so, they use the
-_hidden_ method [`InputManager.injectInputEvent()`].
+部分事件需要通过隐藏方法 [`InputManager.injectInputEvent()`] 注入系统。
 
 [`Controller`]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/control/Controller.java
 [`KeyEvent`]: https://developer.android.com/reference/android/view/KeyEvent.html
 [`MotionEvent`]: https://developer.android.com/reference/android/view/MotionEvent.html
 [`InputManager.injectInputEvent()`]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/wrappers/InputManager.java#L48
 
+<a id="client"></a>
+## 客户端
 
-
-## Client
-
-The client relies on [SDL], which provides cross-platform API for UI, input
-events, threading, etc.
-
-The video and audio streams are decoded by [FFmpeg].
+Windows 64 位（x86_64）客户端基于 [SDL]，由 SDL 提供界面、输入事件、线程等公共 API。视频和音频流由 [FFmpeg] 解码；Windows 64 位构建可使用 FFmpeg 的 D3D11VA 硬件解码。
 
 [SDL]: https://www.libsdl.org
 [ffmpeg]: https://ffmpeg.org/
 
+<a id="initialization"></a>
+### 初始化
 
-### Initialization
+客户端解析命令行参数后，会进入两条代码路径之一：
 
-The client parses the command line arguments, then [runs one of two code
-paths][run]:
- - scrcpy in "normal" mode ([`scrcpy.c`])
- - scrcpy in [OTG mode](otg.md) ([`scrcpy_otg.c`])
+- scrcpy 普通模式（[`scrcpy.c`]）；
+- scrcpy [OTG 模式](otg.md)（[`scrcpy_otg.c`]）。
 
 [run]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/app/src/main.c#L93
 [`scrcpy.c`]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/app/src/scrcpy.c#L305-L306
 [`scrcpy_otg.c`]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/app/src/usb/scrcpy_otg.c#L61-L62
 
-In the remaining of this document, we assume that the "normal" mode is used
-(read the code for the OTG mode).
+本文后续内容默认使用普通模式，OTG 模式请直接阅读源码。
 
-On startup, the client:
- - opens the _video_, _audio_ and _control_ sockets;
- - pushes and starts the server on the device;
- - initializes its components (demuxers, decoders, recorder…).
+启动时，客户端会：
 
+- 打开 _video_、_audio_ 和 _control_ socket；
+- 将服务端推送到设备并启动；
+- 初始化解复用器、解码器、录制器等组件。
 
-### Video and audio streams
+<a id="video-and-audio-streams"></a>
+### 视频和音频流
 
-Depending on the arguments passed to `scrcpy`, several components may be used.
-Here is an overview of the video and audio components:
+根据传给 `scrcpy` 的参数，客户端会启用部分组件。视频和音频组件概览如下：
 
+```text
+                                      decoder --- display
+                                    /
+          VIDEO ---> demuxer ------<
+                                    \
+                                      recorder
+
+                                      decoder --- audio player
+                                    /
+          AUDIO ---> demuxer ------<
+                                    \
+                                      recorder
 ```
-                                                 V4L2 sink
-                                               /
-                                       decoder
-                                     /         \
-        VIDEO -------------> demuxer             display
-                                     \
-                                       recorder
-                                     /
-        AUDIO -------------> demuxer
-                                     \
-                                       decoder --- audio player
-```
 
-The _demuxer_ is responsible to extract video and audio packets (read some
-header, split the video stream into packets at correct boundaries, etc.).
+_解复用器_ 负责提取视频和音频数据包，例如读取头部、按照正确的边界把视频流拆分为数据包等。
 
-The demuxed packets may be sent to a _decoder_ (one per stream, to produce
-frames) and to a recorder (receiving both video and audio stream to record a
-single file). The packets are encoded on the device (by `MediaCodec`), but when
-recording, they are _muxed_ (asynchronously) into a container (MKV or MP4) on
-the client side.
+解复用后的数据包可以交给 _解码器_（每种流一个，用于生成帧），也可以交给录制器（同时接收视频和音频流，写入单个文件）。数据包在设备端由 `MediaCodec` 编码；录制时，客户端会以异步方式将其 _复用_ 到 MKV 或 MP4 容器。
 
-Video frames are sent to the screen/display to be rendered in the scrcpy window.
-They may also be sent to a [V4L2 sink](v4l2.md).
+视频帧会送到屏幕，在 scrcpy 窗口中渲染。音频“帧”（解码后的采样数组）会送到音频播放器。
 
-Audio "frames" (an array of decoded samples) are sent to the audio player.
+<a id="controller"></a>
+### 控制器
 
+_控制器_ 负责向设备发送 _控制消息_，运行在独立线程中，避免主线程执行 I/O。
 
-### Controller
+_输入管理器_ 在主线程收到 SDL 事件后创建相应的 _控制消息_，负责将 SDL 事件转换为 Android 事件，再把消息放入控制器维护的队列。控制器在自己的线程中取出消息，序列化后发送到设备。
 
-The _controller_ is responsible to send _control messages_ to the device. It
-runs in a separate thread, to avoid I/O on the main thread.
+<a id="protocol"></a>
+## 协议
 
-On SDL event, received on the main thread, the _input manager_ creates
-appropriate _control messages_. It is responsible to convert SDL events to
-Android events. It then pushes the _control messages_ to a queue hold by the
-controller. On its own thread, the controller takes messages from the queue,
-that it serializes and sends to the client.
+客户端与服务端之间的协议属于 _内部协议_，可能因任何原因随时变化。socket 数量、打开顺序、网络数据格式等内容都可能随版本变化。客户端必须使用版本完全匹配的服务端。
 
+本节描述 scrcpy 5.0.1 的当前协议。
 
-## Protocol
+<a id="connection"></a>
+### 连接
 
-The protocol between the client and the server must be considered _internal_: it
-may (and will) change at any time for any reason. Everything may change (the
-number of sockets, the order in which the sockets must be opened, the data
-format on the wire…) from version to version. A client must always be run with a
-matching server version.
-
-This section documents the current protocol in scrcpy 4.0.
-
-### Connection
-
-Firstly, the client sets up an adb tunnel:
+客户端首先建立 adb 隧道：
 
 ```bash
-# By default, a reverse redirection: the computer listens, the device connects
+# 默认使用反向重定向：电脑监听，设备连接
 adb reverse localabstract:scrcpy_<SCID> tcp:27183
 
-# As a fallback (or if --force-adb forward is set), a forward redirection:
-# the device listens, the computer connects
+# 回退方案（或设置 --force-adb-forward 时）使用正向重定向：
+# 设备监听，电脑连接
 adb forward tcp:27183 localabstract:scrcpy_<SCID>
 ```
 
-(`<SCID>` is a 31-bit random number, so that it does not fail when several
-scrcpy instances start "at the same time" for the same device.)
+`<SCID>` 是一个 31 位随机数，用于避免同一设备上多个 scrcpy 实例同时启动时发生冲突。
 
-Then, up to 3 sockets are opened, in that order:
- - a _video_ socket
- - an _audio_ socket
- - a _control_ socket
+然后最多按以下顺序打开 3 个 socket：
 
-Each one may be disabled (respectively by `--no-video`, `--no-audio` and
-`--no-control`, directly or indirectly). For example, if `--no-audio` is set,
-then the _video_ socket is opened first, then the _control_ socket.
+- _video_ socket；
+- _audio_ socket；
+- _control_ socket。
 
-On the _first_ socket opened (whichever it is), if the tunnel is _forward_, then
-a [dummy byte] is sent from the device to the client. This allows to detect a
-connection error (the client connection does not fail as long as there is an adb
-forward redirection, even if nothing is listening on the device side).
+每项都可以被直接或间接关闭，分别对应 `--no-video`、`--no-audio` 和 `--no-control`。例如设置 `--no-audio` 后，会先打开 _video_ socket，再打开 _control_ socket。
 
-Still on this _first_ socket, the device sends some [metadata][device meta] to
-the client (currently only the device name, used as the window title, but there
-might be other fields in the future).
+在第一个打开的 socket 上，如果隧道使用 _正向重定向_，设备会向客户端发送一个[占位字节][dummy byte]。只要 adb 正向重定向存在，即使设备端没有进程监听，客户端连接也可能成功，因此这个字节用于检测连接错误。
+
+仍然在这个 _第一个_ socket 上，设备会向客户端发送[元数据][device meta]。目前只有设备名称，用作窗口标题，将来可能增加其他字段。
 
 [dummy byte]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/device/DesktopConnection.java#L70
 [device meta]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/device/DesktopConnection.java#L155
 
-You can read the [client][client-connection] and [server][server-connection]
-code for more details.
+如需了解细节，可以阅读[客户端][client-connection]和[服务端][server-connection]的实现。
 
 [client-connection]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/app/src/server.c#L604-L605
 [server-connection]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/device/DesktopConnection.java#L56
 
-Then each socket is used for its intended purpose.
+之后，每个 socket 会用于其对应的数据流。
 
-### Video and audio
+<a id="video-and-audio"></a>
+### 视频和音频
 
-On the _video_ and _audio_ sockets, the device first sends the codec id (`u32`).
+在 _video_ 和 _audio_ socket 上，设备会先发送编解码器 ID（`u32`）。
 
-Valid codec ids for _video_ streams are:
- - `"h264"` (`0x68323634`)
- - `"h265"` (`0x68323635`)
- - `"av1"` (`0x00617631`)
- - `"vp8"` (`0x00767038`)
- - `"vp9"` (`0x00767039`)
+有效的 _视频_ 编解码器 ID 为：
 
-Valid codec ids for _audio_ streams are:
- - `"opus"` (`0x6F707573`)
- - `"aac"` (`0x00616163`)
- - `"flac"` (`0x666C6163`)
- - `"raw"` (`0x00726177`)
+- `"h264"`（`0x68323634`）
+- `"h265"`（`0x68323635`）
+- `"av1"`（`0x00617631`）
+- `"vp8"`（`0x00767038`）
+- `"vp9"`（`0x00767039`）
 
-For the _video_ stream, a _session packet_ (12 bytes) is sent for each capture
-session (a session changes when the device rotates):
+有效的 _音频_ 编解码器 ID 为：
 
-```
+- `"opus"`（`0x6F707573`）
+- `"aac"`（`0x00616163`）
+- `"flac"`（`0x666C6163`）
+- `"raw"`（`0x00726177`）
+
+对于 _视频_ 流，每次捕获会话（设备旋转时也会开始新会话）都会发送一个 12 字节的 _会话包_：
+
+```text
      byte 0   byte 1   byte 2   byte 3
     10000000 00000000 00000000 0000000R
     ^<------------------------------->^
@@ -381,24 +295,23 @@ session (a session changes when the device rotates):
                 video width                         video height
 ```
 
-The "client resized" flag is used for _flex displays_ to indicate that the frame
-size changed due to a client resize request (see [#6772]).
+“客户端调整尺寸”标志用于 _flex 显示_，表示由于客户端尺寸调整请求，帧尺寸发生了变化（参见 [#6772]）。
 
 [#6772]: https://github.com/Genymobile/scrcpy/pull/6772
 
-For the _audio_ stream, there are no _session packets_.
+_音频_ 流不包含 _会话包_。
 
-Then _media packets_ are sent, each containing the payload produced by
-`MediaCodec`, prefixed by a 12-byte [frame header]:
- - media packet flag (`u1`)
- - config packet flag (`u1`)
- - key frame flag (`u1`)
- - PTS (`u61`)
- - packet size (`u32`)
+随后发送 _媒体包_。每个媒体包包含 `MediaCodec` 生成的负载，并在前面附加 12 字节的[帧头][frame header]：
 
-Here is a schema describing the frame header:
+- 媒体包标志（`u1`）；
+- 配置包标志（`u1`）；
+- 关键帧标志（`u1`）；
+- PTS（`u61`）；
+- 数据包大小（`u32`）。
 
-```
+帧头结构如下：
+
+```text
     [. . . . . . . .|. . . .]. . . . . . . . . . . . . . . ...
      <-------------> <-----> <-----------------------------...
            PTS        packet        raw packet
@@ -406,7 +319,7 @@ Here is a schema describing the frame header:
      <--------------------->
            frame header
 
-The most significant bits of the PTS are used for packet flags:
+PTS 的最高位用于表示数据包标志：
 
      byte 0   byte 1   byte 2   byte 3   byte 4   byte 5   byte 6   byte 7
     0CK..... ........ ........ ........ ........ ........ ........ ........
@@ -423,53 +336,49 @@ The most significant bits of the PTS are used for packet flags:
 
 ```
 
-_Session packets_ and _media packets_ are distinguished by their first bit (the
-MSB).
+通过首字节的最高位区分 _会话包_ 和 _媒体包_。
 
 [frame header]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/device/Streamer.java#L107
 
+<a id="controls"></a>
+### 控制消息
 
-### Controls
+控制消息通过自定义二进制协议传输。
 
-Controls messages are sent via a custom binary protocol.
+该协议目前只能通过两端测试中的序列化与反序列化用例来了解：
 
-The only documentation for this protocol is the set of unit tests on both sides:
- - `ControlMessage` (from client to device): [serialization](https://github.com/Genymobile/scrcpy/blob/master/app/tests/test_control_msg_serialize.c)
-   | [deserialization](https://github.com/Genymobile/scrcpy/blob/master/server/src/test/java/com/genymobile/scrcpy/control/ControlMessageReaderTest.java)
- - `DeviceMessage` (from device to client) [serialization](https://github.com/Genymobile/scrcpy/blob/master/server/src/test/java/com/genymobile/scrcpy/control/DeviceMessageWriterTest.java)
-   | [deserialization](https://github.com/Genymobile/scrcpy/blob/master/app/tests/test_device_msg_deserialize.c)
+- `ControlMessage`（客户端到设备）：[序列化](https://github.com/Genymobile/scrcpy/blob/master/app/tests/test_control_msg_serialize.c)
+  | [反序列化](https://github.com/Genymobile/scrcpy/blob/master/server/src/test/java/com/genymobile/scrcpy/control/ControlMessageReaderTest.java)
+- `DeviceMessage`（设备到客户端）：[序列化](https://github.com/Genymobile/scrcpy/blob/master/server/src/test/java/com/genymobile/scrcpy/control/DeviceMessageWriterTest.java)
+  | [反序列化](https://github.com/Genymobile/scrcpy/blob/master/app/tests/test_device_msg_deserialize.c)
 
+<a id="standalone-server"></a>
+## 独立服务端
 
-## Standalone server
+虽然服务端主要为 scrcpy 客户端设计，但任何实现相同协议的客户端都可以使用它。
 
-Although the server is designed to work for the scrcpy client, it can be used
-with any client which uses the same protocol.
+为便于生成原始数据流，服务端提供了一些[专用选项][server-specific options]：
 
-For simplicity, some [server-specific options] have been added to produce raw
-streams easily:
- - `send_device_meta=false`: disable device metadata (in practice, the device
-   name) sent on the _first_ socket
- - `send_frame_meta=false`: disable the 12-byte header for each packet
- - `send_dummy_byte`: disable the dummy byte sent on forward connections
- - `send_stream_meta`: disable codec and video size metadata
- - `raw_stream`: disable all the above
+- `send_device_meta=false`：不在 _第一个_ socket 上发送设备元数据（实际内容为设备名称）；
+- `send_frame_meta=false`：不发送每个数据包前的 12 字节帧头；
+- `send_dummy_byte=false`：不发送正向连接中的占位字节；
+- `send_stream_meta=false`：不发送编解码器和视频尺寸元数据；
+- `raw_stream=true`：关闭以上全部附加数据。
 
 [server-specific options]: https://github.com/Genymobile/scrcpy/blob/19057b48afb9d5388bd143c6f885008f48055552/server/src/main/java/com/genymobile/scrcpy/Options.java#L542-L562
 
-Concretely, here is how to expose a raw H.264 stream on a TCP socket:
+例如，可以通过 TCP socket 暴露原始 H.264 视频流：
 
 ```bash
-adb push scrcpy-server-v4.0 /data/local/tmp/scrcpy-server-manual.jar
+adb push scrcpy-server-v5.0.1 /data/local/tmp/scrcpy-server-manual.jar
 adb forward tcp:1234 localabstract:scrcpy
-adb shell CLASSPATH=/data/local/tmp/scrcpy-server-manual.jar \
-    app_process / com.genymobile.scrcpy.Server 4.0 \
-    tunnel_forward=true audio=false control=false cleanup=false \
+adb shell CLASSPATH=/data/local/tmp/scrcpy-server-manual.jar `
+    app_process / com.genymobile.scrcpy.Server 5.0.1 `
+    tunnel_forward=true audio=false control=false cleanup=false `
     raw_stream=true max_size=1920
 ```
 
-As soon as a client connects over TCP on port 1234, the device will start
-streaming the video. For example, VLC can play the video (although you will
-experience a very high latency, more details [here][vlc-0latency]):
+客户端连接 TCP 端口 1234 后，设备就会开始发送视频。例如可以用 VLC 播放视频，但延迟会非常高，详情参见[此说明][vlc-0latency]：
 
 ```bash
 vlc -Idummy --demux=h264 --network-caching=0 tcp://localhost:1234
@@ -477,53 +386,50 @@ vlc -Idummy --demux=h264 --network-caching=0 tcp://localhost:1234
 
 [vlc-0latency]: https://code.videolan.org/rom1v/vlc/-/merge_requests/20
 
+<a id="hack"></a>
+## 开发与调试
 
-## Hack
+更多细节请直接阅读源码。
 
-For more details, go read the code!
+如果发现缺陷或有新想法，欢迎先讨论，再提交贡献。
 
-If you find a bug, or have an awesome idea to implement, please discuss and
-contribute ;-)
+<a id="debug-the-server"></a>
+### 调试服务端
 
+客户端启动时会自动把服务端推送到设备。
 
-### Debug the server
-
-The server is pushed to the device by the client on startup.
-
-To debug it, enable the server debugger during configuration:
+如需调试服务端，可在配置阶段启用调试器：
 
 ```bash
 meson setup x -Dserver_debugger=true
-# or, if x is already configured
+# 如果 x 已配置，也可以直接修改配置
 meson configure x -Dserver_debugger=true
 ```
 
-Then recompile, and run scrcpy.
+重新编译并运行 scrcpy。
 
-For Android < 11, it will start a debugger on port 5005 on the device and wait:
-Redirect that port to the computer:
+在 Android 11 以下，服务端会在设备上监听 5005 端口并等待调试器。请把该端口转发到电脑：
 
 ```bash
 adb forward tcp:5005 tcp:5005
 ```
 
-For Android >= 11, first find the listening port:
+在 Android 11 及以上，先找到正在监听的进程：
 
 ```bash
 adb jdwp
-# press Ctrl+C to interrupt
+# 按 Ctrl+C 中断
 ```
 
-Then redirect the resulting PID:
+然后转发该进程的 PID：
 
 ```bash
-adb forward tcp:5005 jdwp:XXXX  # replace XXXX
+adb forward tcp:5005 jdwp:XXXX  # 将 XXXX 替换为实际 PID
 ```
 
-In Android Studio, _Run_ > _Debug_ > _Edit configurations..._ On the left, click
-on `+`, _Remote_, and fill the form:
+在 Android Studio 中，依次选择 _Run_ > _Debug_ > _Edit configurations..._。在左侧点击 `+`，选择 _Remote_，填写：
 
- - Host: `localhost`
- - Port: `5005`
+- Host：`localhost`
+- Port：`5005`
 
-Then click on _Debug_.
+最后点击 _Debug_。

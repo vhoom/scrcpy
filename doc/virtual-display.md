@@ -1,36 +1,38 @@
-# Virtual display
+<a id="virtual-display"></a>
+# 虚拟显示器
 
-## New display
+<a id="new-display"></a>
+## 新建显示器
 
-To mirror a new virtual display instead of the device screen:
+要投屏一个新虚拟显示器，而不是设备屏幕：
 
 ```bash
 scrcpy --new-display=1920x1080
-scrcpy --new-display=1920x1080/420  # force 420 dpi
-scrcpy --new-display         # use the main display size and density
-scrcpy --new-display=/240    # use the main display size and 240 dpi
+scrcpy --new-display=1920x1080/420  # 强制使用 420 dpi
+scrcpy --new-display         # 使用主显示器的尺寸和密度
+scrcpy --new-display=/240    # 使用主显示器的尺寸和 240 dpi
 ```
 
-The new virtual display is destroyed on exit.
+退出时，新的虚拟显示器会被销毁。
 
 
-## Flex display
+<a id="flex-display"></a>
+## 弹性显示器
 
-To continuously resize the virtual display to match the window size, enable
-"flex display" using `--flex-display` (or `-x`):
+要让虚拟显示器持续调整大小以匹配窗口，请使用 `--flex-display`（或 `-x`）启用“弹性显示器”：
 
 ```bash
-# Start Android Settings in a window
+# 在窗口中启动 Android 设置
 scrcpy --new-display=1024x768 --start-app=com.android.settings --flex-display
 
-# -x is equivalent to --flex-display
+# -x 等同于 --flex-display
 scrcpy --new-display=1024x768 --start-app=com.android.settings -x
 
-# By default, the display size/dpi is 1280x960/160
+# 显示器尺寸/DPI 默认为 1280x960/160
 scrcpy --new-display --start-app=com.android.settings --flex-display
 ```
 
-Use [`--keep-active`][keep-active] to prevent the screen from turning off:
+使用 [`--keep-active`][keep-active] 防止屏幕自动关闭：
 
 
 ```bash
@@ -39,8 +41,7 @@ scrcpy --new-display --flex-display --keep-active
 
 [keep-active]: device.md#keep-active
 
-Increase the [bit rate] (and/or change the [codec]) to maintain good quality
-even with large windows:
+提高[比特率][bit rate]（和/或更改[编解码器][codec]），以便在窗口较大时仍保持良好画质：
 
 ```bash
 scrcpy --new-display -x --video-codec=h265 -b16M
@@ -50,23 +51,20 @@ scrcpy --new-display -x --video-codec=h265 -b16M
 [codec]: video.md#codec
 
 
-## Start app
+<a id="start-app"></a>
+## 启动应用
 
-On some devices, a launcher is available in the virtual display.
+某些设备会在虚拟显示器中提供启动器。
 
-When no launcher is available (or if is explicitly disabled by
-[`--no-vd-system-decorations`](#system-decorations)), the virtual display is
-empty. In that case, you must [start an Android
-app](device.md#start-android-app).
+如果没有可用的启动器（或者通过 [`--no-vd-system-decorations`](#system-decorations) 显式禁用了它），虚拟显示器将是空白的。此时必须[启动一个 Android 应用](device.md#start-android-app)。
 
-For example:
+例如：
 
 ```bash
 scrcpy --new-display=1920x1080 --start-app=org.videolan.vlc
 ```
 
-The app may itself be a launcher. For example, to run the open source [Fossify
-Launcher]:
+应用本身也可以是启动器。例如，要运行开源启动器 [Fossify Launcher]：
 
 ```bash
 scrcpy --new-display=1920x1080 --no-vd-system-decorations --start-app=org.fossify.home
@@ -75,38 +73,38 @@ scrcpy --new-display=1920x1080 --no-vd-system-decorations --start-app=org.fossif
 [Fossify Launcher]: https://f-droid.org/en/packages/org.fossify.home/
 
 
-## System decorations
+<a id="system-decorations"></a>
+## 系统装饰
 
-By default, virtual display system decorations are enabled. To disable them, use
-`--no-vd-system-decorations`:
+默认启用虚拟显示器的系统装饰。要禁用：
 
 ```bash
 scrcpy --new-display --no-vd-system-decorations
 ```
 
-This is useful for some devices which might display a broken UI, or to disable
-any default launcher UI available in virtual displays.
+这适用于会在显示界面出现异常的设备，也可用于禁用虚拟显示器中的默认启动器界面。
 
-Note that if no app is started, no content will be rendered, so no video frame
-will be produced at all.
+注意，如果没有启动任何应用，就不会渲染内容，因此不会生成任何视频帧。
 
 
-## Destroy on close
+<a id="destroy-on-close"></a>
+## 关闭时销毁内容
 
-By default, when the virtual display is closed, the running apps are destroyed.
+默认情况下，关闭虚拟显示器时，其中运行的应用也会被销毁。
 
-To move them to the main display instead, use:
+要将它们移至主显示器：
 
 ```bash
 scrcpy --new-display --no-vd-destroy-content
 ```
 
 
-## Display IME policy
+<a id="display-ime-policy"></a>
+## 显示输入法策略
 
-By default, the virtual display IME appears on the default display.
+默认情况下，虚拟显示器的输入法会显示在默认显示器上。
 
-To make it appear on the local display, use `--display-ime-policy=local`:
+要让输入法显示在本地显示器上，请使用 `--display-ime-policy=local`：
 
 ```bash
 scrcpy --display-id=1 --display-ime-policy=local

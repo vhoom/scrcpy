@@ -1,58 +1,49 @@
-# Gamepad
+# 游戏手柄
 
-Several gamepad input modes are available:
+支持多种游戏手柄输入模式：
 
- - `--gamepad=disabled` (default)
- - `--gamepad=uhid` (or `-G`): simulates physical HID gamepads using the UHID
-   kernel module on the device
- - `--gamepad=aoa`: simulates physical HID gamepads using the AOAv2 protocol
+ - `--gamepad=disabled`（默认）
+ - `--gamepad=uhid`（或 `-G`）：使用设备上的 UHID 内核模块模拟物理 HID 游戏手柄
+ - `--gamepad=aoa`：使用 AOAv2 协议模拟物理 HID 游戏手柄
 
 
-## Physical gamepad simulation
+## 模拟物理游戏手柄
 
-Two modes allow to simulate physical HID gamepads on the device, one for each
-physical gamepad plugged into the computer.
+这两种模式可以在设备上模拟物理 HID 游戏手柄；电脑上接入的每个物理游戏手柄都会对应一个模拟设备。
 
 
 ### UHID
 
-This mode simulates physical HID gamepads using the [UHID] kernel module on the
-device.
+该模式使用设备上的 [UHID] 内核模块模拟物理 HID 游戏手柄。
 
 [UHID]: https://kernel.org/doc/Documentation/hid/uhid.txt
 
-To enable UHID gamepads, use:
+要启用 UHID 游戏手柄，请运行：
 
 ```bash
 scrcpy --gamepad=uhid
-scrcpy -G  # short version
+scrcpy -G  # 简写形式
 ```
 
-Note: UHID may not work on old Android versions due to permission errors.
+注意：由于权限错误，UHID 在旧版 Android 上可能无法使用。
 
 
 ### AOA
 
-This mode simulates physical HID gamepads using the [AOAv2] protocol.
+该模式使用 [AOAv2] 协议模拟物理 HID 游戏手柄。
 
 [AOAv2]: https://source.android.com/devices/accessories/aoa2#hid-support
 
-To enable AOA gamepads, use:
+要启用 AOA 游戏手柄，请运行：
 
 ```bash
 scrcpy --gamepad=aoa
 ```
 
-Contrary to the other mode, it works at the USB level directly (so it only works
-over USB).
+与其他模式不同，该模式直接工作在 USB 层，因此只能通过 USB 使用。
 
-It does not use the scrcpy server, and does not require `adb` (USB debugging).
-Therefore, it is possible to control the device (but not mirror) even with USB
-debugging disabled (see [OTG](otg.md)).
+该模式不使用 scrcpy 服务端，也不要求 `adb`（USB 调试）。因此，即使 USB 调试已关闭，也可以控制设备（但不能投屏），详情参见 [OTG](otg.md)。
 
-Note: For some reason, in this mode, Android detects multiple physical gamepads
-as a single misbehaving one. Use UHID if you need multiple gamepads.
+注意：由于某些原因，在此模式下，Android 会把多个物理游戏手柄识别为一个行为异常的手柄。如果你需要同时使用多个游戏手柄，请改用 UHID。
 
-Note: On Windows, it may only work in [OTG mode](otg.md), not while mirroring
-(it is not possible to open a USB device if it is already open by another
-process like the _adb daemon_).
+注意：在 Windows 上，该模式可能只能在 [OTG 模式](otg.md)下使用；投屏期间无法使用，因为如果 USB 设备已被其他进程打开（例如 _adb daemon_），便无法再次打开它。

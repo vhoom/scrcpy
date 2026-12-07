@@ -1,99 +1,91 @@
-# On Windows
+<a id="on-windows"></a>
+# 在 Windows 64 位上使用
 
-## Install
+本项目当前仅面向 **Windows 64 位（x86_64）**。
 
-### From the official release
+<a id="install"></a>
+## 安装
 
-Download the [latest release]:
+<a id="from-the-official-release"></a>
+### 使用官方发行版
 
- - [`scrcpy-win64-v5.0.1.zip`][direct-win64] (64-bit)  
-   <sub>SHA-256: `b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5`</sub>
- - [`scrcpy-win32-v5.0.1.zip`][direct-win32] (32-bit)  
-   <sub>SHA-256: `0cb65ebf1bce892fa4d1502d699af0c7a1a7f24d7febcb9ef72894e3f23fc2ad`</sub>
- - [`scrcpy-winarm64-v5.0.1.zip`][direct-winarm64] (ARM 64-bit)  
-   <sub>SHA-256: `16c3fc2068df64946f670e3504b4752073ebae47a416a45b46e79a5ab19c689b`</sub>
+下载[最新发行版][latest release]中的 Windows 64 位压缩包：
+
+ - [`scrcpy-win64-v5.0.1.zip`][direct-win64]<br>
+   <sub>SHA-256：`b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5`</sub>
 
 [latest release]: https://github.com/Genymobile/scrcpy/releases/latest
 [direct-win64]: https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip
-[direct-win32]: https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win32-v5.0.1.zip
-[direct-winarm64]: https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-winarm64-v5.0.1.zip
 
-and extract it.
+下载后解压到任意有写入权限的目录。
 
+<a id="from-a-package-manager"></a>
+### 使用包管理器
 
-### From a package manager
-
-From [WinGet] (ADB and other dependencies will be installed alongside scrcpy):
+使用 [WinGet]（ADB 和其他依赖项会随 scrcpy 一起安装）：
 
 ```bash
 winget install --exact Genymobile.scrcpy
 ```
 
-From [Chocolatey]:
+使用 [Chocolatey]：
 
 ```bash
 choco install scrcpy
-choco install adb    # if you don't have it yet
+choco install adb    # 如果尚未安装
 ```
 
-From [Scoop]:
+使用 [Scoop]：
 
 ```bash
 scoop install scrcpy
-scoop install adb    # if you don't have it yet
+scoop install adb    # 如果尚未安装
 ```
 
 [WinGet]: https://github.com/microsoft/winget-cli
 [Chocolatey]: https://chocolatey.org/
 [Scoop]: https://scoop.sh
 
-_See [build.md](build.md) to build and install the app manually._
+_如需从源码构建，请参阅 [build.md](build.md)。_
 
+<a id="run"></a>
+## 运行
 
-## Run
+_请确保设备满足[前置条件](/README.md#prerequisites)。_
 
-_Make sure that your device meets the [prerequisites](/README.md#prerequisites)._
+scrcpy 是命令行应用，主要设计为在终端中通过命令行参数运行。
 
-Scrcpy is a command line application: it is mainly intended to be executed from
-a terminal with command line arguments.
-
-To open a terminal at the expected location, double-click on
-`open_a_terminal_here.bat` in your scrcpy directory, then type your command. For
-example, without arguments:
+要用正确的当前目录打开终端，请双击 scrcpy 目录中的 `open_a_terminal_here.bat`，然后输入命令。例如，不带参数运行：
 
 ```bash
 scrcpy
 ```
 
-or with arguments (here to disable audio and record to `file.mkv`):
+也可以附带参数运行（下面的示例关闭音频并录制到 `file.mkv`）：
 
 ```bash
 scrcpy --no-audio --record=file.mkv
 ```
 
-Documentation for command line arguments is available:
+命令行参数文档见：
+
  - `scrcpy --help`
- - on [github](/README.md)
+ - [GitHub 仓库](/README.md)
 
-If you plan to always use the same arguments, create a file `myscrcpy.bat`
-(enable [show file extensions] to avoid confusion) containing your command, For
-example:
+如果总是使用相同参数，可以创建一个 `myscrcpy.bat` 文件（启用[显示文件扩展名]以避免混淆），并在其中写入命令。例如：
 
-```bash
+```bat
 scrcpy --prefer-text --turn-screen-off --stay-awake
 ```
 
-Add `--pause-on-exit=if-error` if you want the console to remain open when
-scrcpy fails:
+如果希望 scrcpy 失败时控制台保持打开，请添加 `--pause-on-exit=if-error`：
 
-```bash
+```bat
 scrcpy --prefer-text --turn-screen-off --stay-awake --pause-on-exit=if-error
 ```
 
-[show file extensions]: https://www.howtogeek.com/205086/beginner-how-to-make-windows-show-file-extensions/
+[显示文件扩展名]: https://www.howtogeek.com/205086/beginner-how-to-make-windows-show-file-extensions/
 
-Then just double-click on that file to run it.
+之后直接双击该文件即可运行。
 
-To start scrcpy without opening a terminal, double-click `scrcpy-noconsole.vbs`
-(note that errors won't be shown). To pass arguments, edit (a copy of)
-`scrcpy-noconsole.vbs` and add the desired arguments.
+如果不想打开终端就启动 scrcpy，可以双击 `scrcpy-noconsole.vbs`（注意：错误信息不会显示）。如需传递参数，请编辑 `scrcpy-noconsole.vbs`（或其副本），添加所需参数。

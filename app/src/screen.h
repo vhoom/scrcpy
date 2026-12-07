@@ -24,6 +24,10 @@
 #include "trait/mouse_processor.h"
 #include "util/thread.h"
 
+#ifdef _WIN32
+# include "win/titlebar.h"
+#endif
+
 #ifdef __APPLE__
 # define SC_DISPLAY_FORCE_OPENGL_CORE_PROFILE
 #endif
@@ -70,6 +74,9 @@ struct sc_screen {
 
     SDL_Window *window;
     SDL_Renderer *renderer;
+#ifdef _WIN32
+    struct sc_screen_titlebar titlebar;
+#endif
 #ifdef SC_DISPLAY_FORCE_OPENGL_CORE_PROFILE
     SDL_GLContext gl_context;
 #endif
@@ -116,6 +123,7 @@ struct sc_screen {
 struct sc_screen_params {
     bool video;
     bool camera;
+    bool camera_torch; // initial camera torch state requested by CLI
     bool flex_display;
 
     struct sc_controller *controller;

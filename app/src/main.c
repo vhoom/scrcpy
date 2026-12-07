@@ -2,6 +2,8 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <wchar.h>
 #ifdef HAVE_V4L2
 # include <libavdevice/avdevice.h>
 #endif
@@ -22,6 +24,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include "util/str.h"
+#include "win/gui/gui_app.h"
 #endif
 
 static int
@@ -133,6 +136,12 @@ main(int argc, char *argv[]) {
     if (!wargv) {
         LOG_OOM();
         return SCRCPY_EXIT_FAILURE;
+    }
+
+    if (wargc == 1 && !_wgetenv(L"SCRCPY_GUI_CHILD")) {
+        LocalFree(wargv);
+        FreeConsole();
+        return sc_gui_run();
     }
 
     char **argv_utf8 = malloc((wargc + 1) * sizeof(*argv_utf8));

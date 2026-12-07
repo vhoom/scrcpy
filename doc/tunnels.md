@@ -1,123 +1,98 @@
-# Tunnels
+<a id="tunnels"></a>
+# 隧道
 
-Scrcpy is designed to mirror local Android devices. Tunnels allow to connect to
-a remote device (e.g. over the Internet).
+scrcpy 设计用于投屏本地 Android 设备。隧道可用于连接远程设备（例如通过互联网）。
 
-To connect to a remote device, it is possible to connect a local `adb` client to
-a remote `adb` server (provided they use the same version of the _adb_
-protocol).
+要连接远程设备，可以让本地 `adb` 客户端连接远程 `adb` 服务端（二者必须使用相同版本的 _adb_ 协议）。
 
 
-## Remote ADB server
+<a id="remote-adb-server"></a>
+## 远程 ADB 服务端
 
-To connect to a remote _adb server_, make the server listen on all interfaces:
+要连接远程 _adb 服务端_，请让服务端监听所有网络接口：
 
 ```bash
 adb kill-server
 adb -a nodaemon server start
-# keep this open
+# 保持此终端运行
 ```
 
-**Warning: all communications between clients and the _adb server_ are
-unencrypted.**
+**警告：客户端与 _adb 服务端_ 之间的所有通信均未加密。**
 
-Suppose that this server is accessible at 192.168.1.2. Then, from another
-terminal, run `scrcpy`:
-
-```bash
-# in bash
-export ADB_SERVER_SOCKET=tcp:192.168.1.2:5037
-scrcpy --tunnel-host=192.168.1.2
-```
+假设该服务端可通过 192.168.1.2 访问。然后在另一个终端中运行 `scrcpy`：
 
 ```cmd
-:: in cmd
+:: 在 cmd 中
 set ADB_SERVER_SOCKET=tcp:192.168.1.2:5037
 scrcpy --tunnel-host=192.168.1.2
 ```
 
 ```powershell
-# in PowerShell
+# 在 PowerShell 中
 $env:ADB_SERVER_SOCKET = 'tcp:192.168.1.2:5037'
 scrcpy --tunnel-host=192.168.1.2
 ```
 
-By default, `scrcpy` uses the local port used for `adb forward` tunnel
-establishment (typically `27183`, see `--port`). It is also possible to force a
-different tunnel port (it may be useful in more complex situations, when more
-redirections are involved):
+默认情况下，`scrcpy` 使用本地为 `adb forward` 隧道建立的端口（通常是 `27183`，参见 `--port`）。也可以强制使用其他隧道端口（在涉及更多重定向的复杂场景中可能有用）：
 
 ```bash
 scrcpy --tunnel-port=1234
 ```
 
 
-## SSH tunnel
+<a id="ssh-tunnel"></a>
+## SSH 隧道
 
-To communicate with a remote _adb server_ securely, it is preferable to use an
-SSH tunnel.
+要安全地与远程 _adb 服务端_ 通信，建议使用 SSH 隧道。
 
-First, make sure the _adb server_ is running on the remote computer:
+首先确保远程电脑上的 _adb 服务端_ 正在运行：
 
 ```bash
 adb start-server
 ```
 
-Then, establish an SSH tunnel:
+然后建立 SSH 隧道：
 
 ```bash
-# local  5038 --> remote  5037
-# local 27183 <-- remote 27183
+# 本地  5038 --> 远程  5037
+# 本地 27183 <-- 远程 27183
 ssh -CN -L5038:localhost:5037 -R27183:localhost:27183 your_remote_computer
-# keep this open
+# 保持此终端运行
 ```
 
-From another terminal, run `scrcpy`:
-
-```bash
-# in bash
-export ADB_SERVER_SOCKET=tcp:localhost:5038
-scrcpy
-```
+在另一个终端中运行 `scrcpy`：
 
 ```cmd
-:: in cmd
+:: 在 cmd 中
 set ADB_SERVER_SOCKET=tcp:localhost:5038
 scrcpy
 ```
 
 ```powershell
-# in PowerShell
+# 在 PowerShell 中
 $env:ADB_SERVER_SOCKET = 'tcp:localhost:5038'
 scrcpy
 ```
 
-To avoid enabling remote port forwarding, you could force a forward connection
-instead (notice the `-L` instead of `-R`):
+如果不想启用远程端口转发，可以强制使用正向连接（注意使用的是 `-L` 而不是 `-R`）：
 
 ```bash
-# local  5038 --> remote  5037
-# local 27183 --> remote 27183
+# 本地  5038 --> 远程  5037
+# 本地 27183 --> 远程 27183
 ssh -CN -L5038:localhost:5037 -L27183:localhost:27183 your_remote_computer
-# keep this open
+# 保持此终端运行
 ```
 
-From another terminal, run `scrcpy`:
-
-```bash
-# in bash
-export ADB_SERVER_SOCKET=tcp:localhost:5038
-scrcpy --force-adb-forward
-```
+在另一个终端中运行 `scrcpy`：
 
 ```cmd
-:: in cmd
+:: 在 cmd 中
 set ADB_SERVER_SOCKET=tcp:localhost:5038
 scrcpy --force-adb-forward
 ```
 
 ```powershell
-# in PowerShell
+# 在 PowerShell 中
 $env:ADB_SERVER_SOCKET = 'tcp:localhost:5038'
 scrcpy --force-adb-forward
 ```

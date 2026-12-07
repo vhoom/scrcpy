@@ -1,295 +1,121 @@
-# Build scrcpy
+<a id="build-scrcpy"></a>
+# 构建 scrcpy（Windows 64 位）
 
-Here are the instructions to build _scrcpy_ (client and server).
+本仓库当前只维护 Windows 64 位（x86_64）构建目标。下面的流程只覆盖该平台。
 
-If you just want to build and install the latest release, follow the simplified
-process described in [doc/linux.md](linux.md).
+<a id="branches"></a>
+## 分支
 
-## Branches
+项目有两个主要分支：
 
-There are two main branches:
- - `master`: contains the latest release. It is the home page of the project on
-   GitHub.
- - `dev`: the current development branch. Every commit present in `dev` will be
-   in the next release.
+ - `master`：包含最新发行版，也是 GitHub 上的默认分支。
+ - `dev`：当前开发分支。`dev` 中的所有提交都会进入下一版本。
 
-If you want to contribute code, please base your commits on the latest `dev`
-branch.
+如需贡献代码，请基于最新 `dev` 分支提交。
 
+<a id="requirements"></a>
+## 依赖要求
 
-## Requirements
+需要 [adb]。它是 [Android SDK 的 platform-tools][platform-tools] 的一部分；也可以将 `adb.exe`、`AdbWinApi.dll` 和 `AdbWinUsbApi.dll` 放到 `PATH` 中的目录。
 
-You need [adb]. It is available in the [Android SDK platform
-tools][platform-tools], or packaged in your distribution (`adb`).
+scrcpy 的 Windows 发行包也自带这些文件。
 
-On Windows, download the [platform-tools][platform-tools-windows] and extract
-the following files to a directory accessible from your `PATH`:
- - `adb.exe`
- - `AdbWinApi.dll`
- - `AdbWinUsbApi.dll`
-
-It is also available in scrcpy releases.
-
-The client requires [FFmpeg] and [SDL]. Just follow the instructions.
+客户端依赖 [FFmpeg] 和 [SDL3]。
 
 [adb]: https://developer.android.com/studio/command-line/adb.html
 [platform-tools]: https://developer.android.com/studio/releases/platform-tools.html
-[platform-tools-windows]: https://dl.google.com/android/repository/platform-tools-latest-windows.zip
 [ffmpeg]: https://en.wikipedia.org/wiki/FFmpeg
-[SDL]: https://en.wikipedia.org/wiki/Simple_DirectMedia_Layer
+[SDL3]: https://www.libsdl.org/
 
+<a id="windows-build-environment"></a>
+## Windows 构建环境
 
+推荐使用 [MSYS2] 的 MinGW64 终端构建 Windows 64 位客户端。
 
-## System-specific steps
+[MSYS2]: https://www.msys2.org/
 
-### Linux
-
-Install the required packages from your package manager.
-
-#### Debian/Ubuntu
-
-```bash
-# runtime dependencies
-sudo apt install ffmpeg libsdl3-0 adb libusb-1.0-0 va-driver-all
-
-# client build dependencies
-sudo apt install gcc git pkg-config meson ninja-build libsdl3-dev \
-                 libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev \
-                 libswresample-dev libusb-1.0-0-dev libv4l-dev libdrm-dev
-
-# server build dependencies
-sudo apt install openjdk-17-jdk
-```
-
-On old versions (like Ubuntu 16.04), `meson` is too old. In that case, install
-it from `pip3`:
+在 MSYS2 中安装运行时和客户端构建依赖：
 
 ```bash
-sudo apt install python3-pip
-pip3 install meson
-```
-
-
-#### Fedora
-
-```bash
-# enable RPM fusion free
-sudo dnf install https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
-
-# client build dependencies
-sudo dnf install SDL3-devel ffms2-devel libusb1-devel libavdevice-free-devel \
-                 libdrm-devel meson gcc make
-
-# server build dependencies
-sudo dnf install java-devel
-```
-
-
-
-### Windows
-
-#### Cross-compile from Linux
-
-This is the preferred method (and the way the release is built).
-
-From _Debian_, install _mingw_:
-
-```bash
-sudo apt install mingw-w64 mingw-w64-tools libz-mingw-w64-dev
-```
-
-You also need the JDK to build the server:
-
-```bash
-sudo apt install openjdk-17-jdk
-```
-
-Then generate the releases:
-
-```bash
-./release.sh
-```
-
-It will generate win32 and win64 releases into `dist/`.
-
-
-#### In MSYS2
-
-From Windows, you need [MSYS2] to build the project. From an MSYS2 terminal,
-install the required packages:
-
-[MSYS2]: http://www.msys2.org/
-
-```bash
-# runtime dependencies
 pacman -S mingw-w64-x86_64-sdl3 \
           mingw-w64-x86_64-ffmpeg \
-          mingw-w64-x86_64-libusb
-
-# client build dependencies
-pacman -S mingw-w64-x86_64-make \
+          mingw-w64-x86_64-libusb \
+          mingw-w64-x86_64-make \
           mingw-w64-x86_64-gcc \
           mingw-w64-x86_64-pkg-config \
           mingw-w64-x86_64-meson
 ```
 
-For a 32 bits version, replace `x86_64` by `i686`:
+默认只构建客户端时，还需要将预构建的 `scrcpy-server` 放到指定路径；这样不必安装 Java 和 Android SDK。
 
-```bash
-# runtime dependencies
-pacman -S mingw-w64-i686-sdl3 \
-          mingw-w64-i686-ffmpeg \
-          mingw-w64-i686-libusb
+如果要同时从源码构建设备端服务端，请在 Windows 主机上安装 JDK 17 和 Android SDK，并将 `ANDROID_SDK_ROOT` 指向 SDK 目录，例如：
 
-# client build dependencies
-pacman -S mingw-w64-i686-make \
-          mingw-w64-i686-gcc \
-          mingw-w64-i686-pkg-config \
-          mingw-w64-i686-meson
+```bat
+set ANDROID_SDK_ROOT=%LOCALAPPDATA%\Android\Sdk
 ```
 
-Java (>= 7) is not available in MSYS2, so if you plan to build the server,
-install it manually and make it available from the `PATH`:
+随后确保 `java` 可以从 `PATH` 访问。
 
-```bash
-export PATH="$JAVA_HOME/bin:$PATH"
-```
+<a id="common-steps"></a>
+## 通用步骤
 
-When following the rest of the build instructions below, make sure you use the
-MinGW terminal within MSYS2.
-
-
-### macOS
-
-Install the packages with [Homebrew]:
-
-[Homebrew]: https://brew.sh/
-
-```bash
-# runtime dependencies
-brew install sdl3 ffmpeg libusb
-
-# client build dependencies
-brew install pkg-config meson
-```
-
-Additionally, if you want to build the server, install Java 17 from Caskroom, and
-make it available from the `PATH`:
-
-```bash
-brew install openjdk@17
-export JAVA_HOME="$(/usr/libexec/java_home --version 1.17)"
-export PATH="$JAVA_HOME/bin:$PATH"
-```
-
-### Docker
-
-See [pierlon/scrcpy-docker](https://github.com/pierlon/scrcpy-docker).
-
-
-## Common steps
-
-**As a non-root user**, clone the project:
+以普通用户身份克隆项目：
 
 ```bash
 git clone https://github.com/Genymobile/scrcpy
 cd scrcpy
 ```
 
+<a id="build"></a>
+## 构建
 
-### Build
+### 方式一：同时构建客户端和服务端
 
-You may want to build only the client: the server binary, which will be pushed
-to the Android device, does not depend on your system and architecture. In that
-case, use the [prebuilt server] (so you will not need Java or the Android SDK).
-
-[prebuilt server]: #option-2-use-prebuilt-server
-
-
-#### Option 1: Build everything from sources
-
-Install the [Android SDK] (_Android Studio_), and set `ANDROID_SDK_ROOT` to its
-directory. For example:
-
-[Android SDK]: https://developer.android.com/studio/index.html
-
-```bash
-# Linux
-export ANDROID_SDK_ROOT=~/Android/Sdk
-# Mac
-export ANDROID_SDK_ROOT=~/Library/Android/sdk
-# Windows
-set ANDROID_SDK_ROOT=%LOCALAPPDATA%\Android\sdk
-```
-
-Then, build:
+确认 `ANDROID_SDK_ROOT` 和 Java 17 已正确配置，然后在 MSYS2 MinGW64 终端中运行：
 
 ```bash
 meson setup x --buildtype=release --strip -Db_lto=true
-ninja -Cx  # DO NOT RUN AS ROOT
+ninja -Cx
 ```
 
-_Note: `ninja` [must][ninja-user] be run as a non-root user (only `ninja
-install` must be run as root)._
+### 方式二：使用预构建服务端
 
-[ninja-user]: https://github.com/Genymobile/scrcpy/commit/4c49b27e9f6be02b8e63b508b60535426bd0291a
-
-
-#### Option 2: Use prebuilt server
+下载当前版本对应的预构建服务端：
 
  - [`scrcpy-server-v5.0.1`][direct-scrcpy-server]  
-   <sub>SHA-256: `764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536`</sub>
+   <sub>SHA-256：`764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536`</sub>
 
 [direct-scrcpy-server]: https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1
 
-Download the prebuilt server somewhere, and specify its path during the Meson
-configuration:
+将服务端文件放到本地，并在 Meson 配置时指定路径（以下示例使用当前目录下的文件）：
 
 ```bash
 meson setup x --buildtype=release --strip -Db_lto=true \
-    -Dprebuilt_server=/path/to/scrcpy-server
-ninja -Cx  # DO NOT RUN AS ROOT
+    -Dprebuilt_server=./scrcpy-server
+ninja -Cx
 ```
 
-The server only works with a matching client version (this server works with the
-`master` branch).
+设备端服务端只能与版本完全匹配的客户端配合使用。该服务端应与当前 `master` 分支配套。
 
-
-### Run without installing:
+<a id="run-from-build-directory"></a>
+## 从构建目录运行
 
 ```bash
 ./run x [options]
 ```
 
+<a id="build-only-release-package"></a>
+## 构建 Windows 64 位发行包
 
-### Install
-
-After a successful build, you can install _scrcpy_ on the system:
-
-```bash
-sudo ninja -Cx install    # without sudo on Windows
-```
-
-This installs several files:
-
- - `/usr/local/bin/scrcpy` (main app)
- - `/usr/local/share/scrcpy/scrcpy-server` (server to push to the device)
- - `/usr/local/share/man/man1/scrcpy.1` (manpage)
- - `/usr/local/share/icons/hicolor/256x256/apps/scrcpy.png` (app icon)
- - `/usr/local/share/icons/hicolor/256x256/apps/disconnected.png` (device
-   disconnected icon)
- - `/usr/local/share/zsh/site-functions/_scrcpy` (zsh completion)
- - `/usr/local/share/bash-completion/completions/scrcpy` (bash completion)
- - `/usr/local/share/applications/scrcpy.desktop` (app-without-console desktop
-   entry file)
- - `/usr/local/share/applications/scrcpy-console.desktop` (app-with-console
-   desktop entry file)
-
-You can then run `scrcpy`.
-
-
-### Uninstall
+如果已有交叉编译环境，可在项目根目录生成 Windows 64 位构建产物：
 
 ```bash
-sudo ninja -Cx uninstall  # without sudo on Windows
+./release/build_windows.sh 64
 ```
+
+发布脚本的具体输出位置以脚本打印的信息为准。
+
+<a id="manual-deployment"></a>
+## 手动部署
+
+构建完成后，可以将生成的 `scrcpy.exe`、所需运行库和 `scrcpy-server` 放在同一目录，以可移动方式运行。实际所需运行库以 Meson/Ninja 生成结果为准。

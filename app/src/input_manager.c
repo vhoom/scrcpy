@@ -29,6 +29,7 @@ sc_input_manager_init(struct sc_input_manager *im,
     im->mp = params->mp;
     im->gp = params->gp;
     im->camera = params->camera;
+    im->camera_torch_on = params->camera_torch;
 
     im->mouse_bindings = params->mouse_bindings;
     im->legacy_paste = params->legacy_paste;
@@ -303,7 +304,7 @@ reset_video(struct sc_input_manager *im) {
     }
 }
 
-static void
+static bool
 camera_set_torch(struct sc_input_manager *im, bool on) {
     assert(im->controller && im->camera);
 
@@ -313,7 +314,11 @@ camera_set_torch(struct sc_input_manager *im, bool on) {
 
     if (!sc_controller_push_msg(im->controller, &msg)) {
         LOGW("Could not request setting camera torch");
+        return false;
     }
+
+    im->camera_torch_on = on;
+    return true;
 }
 
 static void
@@ -338,6 +343,192 @@ camera_zoom_out(struct sc_input_manager *im) {
     if (!sc_controller_push_msg(im->controller, &msg)) {
         LOGW("Could not request camera zoom out");
     }
+}
+
+/**
+ * Describes the availability rule and executor for one window action.
+ */
+struct action_handler {
+    bool (*is_available)(const struct sc_input_manager *im); // state policy
+    bool (*execute)(struct sc_input_manager *im); // action strategy
+};
+
+/**
+ * Return whether display rotation can run.
+ *
+ * @param im Input manager to inspect.
+ * @return true when the connected display session is active.
+ */
+static bool
+action_rotate_device_available(const struct sc_input_manager *im) {
+    return !im->camera && im->controller && !im->screen->paused;
+}
+
+/**
+ * Rotate the connected device.
+ *
+ * @param im Input manager owning the device session.
+ * @return true after the action was dispatched.
+ */
+static bool
+action_rotate_device_execute(struct sc_input_manager *im) {
+    rotate_device(im);
+    return true;
+}
+
+/**
+ * Return whether the notification panel can be expanded.
+ *
+ * @param im Input manager to inspect.
+ * @return true when the connected display session is active.
+ */
+static bool
+action_expand_notification_available(const struct sc_input_manager *im) {
+    return !im->camera && im->controller && !im->screen->paused;
+}
+
+/**
+ * Open the device notification panel.
+ *
+ * @param im Input manager owning the device session.
+ * @return true after the action was dispatched.
+ */
+static bool
+action_expand_notification_execute(struct sc_input_manager *im) {
+    expand_notification_panel(im);
+    return true;
+}
+
+/**
+ * Return whether the camera torch can be toggled.
+ *
+ * @param im Input manager to inspect.
+ * @return true when a camera controller is connected.
+ */
+static bool
+action_camera_torch_available(const struct sc_input_manager *im) {
+    return im->camera && im->controller;
+}
+
+/**
+ * Toggle the camera torch state.
+ *
+ * @param im Input manager owning the camera session.
+ * @return true when the controller accepted the request.
+ */
+static bool
+action_camera_torch_execute(struct sc_input_manager *im) {
+    return camera_set_torch(im, !im->camera_torch_on);
+}
+
+/**
+ * Return whether camera zoom can change.
+ *
+ * @param im Input manager to inspect.
+ * @return true while an unpaused camera session is active.
+ */
+static bool
+action_camera_zoom_available(const struct sc_input_manager *im) {
+    return im->camera && im->controller && !im->screen->paused;
+}
+
+/**
+ * Zoom the camera in.
+ *
+ * @param im Input manager owning the camera session.
+ * @return true after the action was dispatched.
+ */
+static bool
+action_camera_zoom_in_execute(struct sc_input_manager *im) {
+    camera_zoom_in(im);
+    return true;
+}
+
+/**
+ * Zoom the camera out.
+ *
+ * @param im Input manager owning the camera session.
+ * @return true after the action was dispatched.
+ */
+static bool
+action_camera_zoom_out_execute(struct sc_input_manager *im) {
+    camera_zoom_out(im);
+    return true;
+}
+
+/**
+ * Return whether fullscreen can be toggled.
+ *
+ * @param im Input manager to inspect.
+ * @return true for a video screen.
+ */
+static bool
+action_fullscreen_available(const struct sc_input_manager *im) {
+    return im->screen->video;
+}
+
+/**
+ * Toggle the video window fullscreen state.
+ *
+ * @param im Input manager owning the video screen.
+ * @return true after the action was dispatched.
+ */
+static bool
+action_fullscreen_execute(struct sc_input_manager *im) {
+    sc_screen_toggle_fullscreen(im->screen);
+    return true;
+}
+
+/**
+ * Selects the strategy used by each reusable window action.
+ */
+static const struct action_handler action_handlers[
+        SC_INPUT_MANAGER_ACTION_COUNT] = {
+    [SC_INPUT_MANAGER_ACTION_ROTATE_DEVICE] = {
+        .is_available = action_rotate_device_available,
+        .execute = action_rotate_device_execute,
+    },
+    [SC_INPUT_MANAGER_ACTION_EXPAND_NOTIFICATION] = {
+        .is_available = action_expand_notification_available,
+        .execute = action_expand_notification_execute,
+    },
+    [SC_INPUT_MANAGER_ACTION_CAMERA_TOGGLE_TORCH] = {
+        .is_available = action_camera_torch_available,
+        .execute = action_camera_torch_execute,
+    },
+    [SC_INPUT_MANAGER_ACTION_CAMERA_ZOOM_IN] = {
+        .is_available = action_camera_zoom_available,
+        .execute = action_camera_zoom_in_execute,
+    },
+    [SC_INPUT_MANAGER_ACTION_CAMERA_ZOOM_OUT] = {
+        .is_available = action_camera_zoom_available,
+        .execute = action_camera_zoom_out_execute,
+    },
+    [SC_INPUT_MANAGER_ACTION_TOGGLE_FULLSCREEN] = {
+        .is_available = action_fullscreen_available,
+        .execute = action_fullscreen_execute,
+    },
+};
+
+bool
+sc_input_manager_action_available(const struct sc_input_manager *im,
+                                  enum sc_input_manager_action action) {
+    if (im->disconnected
+            || (unsigned int) action >= SC_INPUT_MANAGER_ACTION_COUNT) {
+        return false;
+    }
+    const struct action_handler *handler = &action_handlers[action];
+    return handler->is_available && handler->execute
+        && handler->is_available(im);
+}
+
+bool
+sc_input_manager_do_action(struct sc_input_manager *im,
+                           enum sc_input_manager_action action) {
+    if (!sc_input_manager_action_available(im, action)) {
+        return false;
+    }
+    return action_handlers[action].execute(im);
 }
 
 static void
@@ -410,6 +601,12 @@ inverse_point(struct sc_point point, struct sc_size size,
     return point;
 }
 
+/**
+ * Process keyboard shortcuts and forward ordinary keys to the device.
+ *
+ * @param im Input manager owning the active screen and shortcut modifiers.
+ * @param event SDL keyboard event to interpret.
+ */
 static void
 sc_input_manager_process_key(struct sc_input_manager *im,
                              const SDL_KeyboardEvent *event) {
@@ -427,6 +624,8 @@ sc_input_manager_process_key(struct sc_input_manager *im,
     bool down = event->type == SDL_EVENT_KEY_DOWN;
     bool ctrl = mod & SDL_KMOD_CTRL;
     bool shift = mod & SDL_KMOD_SHIFT;
+    bool alt = mod & SDL_KMOD_ALT;
+    bool super = mod & SDL_KMOD_GUI;
     bool repeat = event->repeat;
 
     // Either the modifier includes a shortcut modifier, or the key
@@ -450,14 +649,21 @@ sc_input_manager_process_key(struct sc_input_manager *im,
     // Shortcuts that do not involve the MOD key
     switch (sdl_keycode) {
         case SDLK_F11:
-            if (video && !repeat && down) {
-                bool alt = mod & SDL_KMOD_ALT;
-                bool super = mod & SDL_KMOD_GUI;
-                if (!ctrl && !shift && !alt && !super) {
-                    sc_screen_toggle_fullscreen(im->screen);
-                }
+            if (video && !repeat && down && !ctrl && !shift && !alt
+                    && !super) {
+                sc_screen_toggle_fullscreen(im->screen);
             }
             return;
+#ifdef _WIN32
+        case SDLK_ESCAPE:
+            if (video && !repeat && down && !ctrl && !shift && !alt && !super
+                    && (SDL_GetWindowFlags(im->screen->window)
+                        & SDL_WINDOW_FULLSCREEN)) {
+                sc_screen_toggle_fullscreen(im->screen);
+                return;
+            }
+            break;
+#endif
     }
 
     if (is_shortcut) {

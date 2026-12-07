@@ -699,6 +699,7 @@ sc_screen_init(struct sc_screen *screen,
         .mp = params->mp,
         .gp = params->gp,
         .camera = params->camera,
+        .camera_torch = params->camera_torch,
         .mouse_bindings = params->mouse_bindings,
         .legacy_paste = params->legacy_paste,
         .clipboard_autosync = params->clipboard_autosync,
@@ -706,6 +707,14 @@ sc_screen_init(struct sc_screen *screen,
     };
 
     sc_input_manager_init(&screen->im, &im_params);
+
+#ifdef _WIN32
+    if (screen->video
+            && !sc_screen_titlebar_init(&screen->titlebar, screen,
+                                        screen->window)) {
+        LOGW("Could not initialize the video title-bar actions");
+    }
+#endif
 
     // Initialize even if not used for simplicity
     sc_mouse_capture_init(&screen->mc, screen->window, params->shortcut_mods);
@@ -848,6 +857,9 @@ sc_screen_destroy(struct sc_screen *screen) {
     av_frame_free(&screen->frame);
 #ifdef SC_DISPLAY_FORCE_OPENGL_CORE_PROFILE
     SDL_GL_DestroyContext(screen->gl_context);
+#endif
+#ifdef _WIN32
+    sc_screen_titlebar_destroy(&screen->titlebar);
 #endif
     SDL_DestroyRenderer(screen->renderer);
     SDL_DestroyWindow(screen->window);

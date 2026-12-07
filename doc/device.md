@@ -1,194 +1,185 @@
-# Device
+<a id="device"></a>
+# 设备
 
-Some command line arguments perform actions on the device itself while scrcpy is
-running.
+某些命令行参数会在 scrcpy 运行期间直接对设备执行操作。
 
 
-## Keep active
+<a id="keep-active"></a>
+## 保持活动
 
-To prevent the device from turning off due to inactivity, `--keep-active`
-periodically signals user activity to the system:
+为防止设备因闲置而关闭，`--keep-active` 会定期向系统发送用户活动信号：
 
 ```bash
 scrcpy --keep-active
 ```
 
 
-## Stay awake
+<a id="stay-awake"></a>
+## 保持唤醒
 
-To prevent the device from sleeping after a delay **when the device is plugged
-in**:
+要防止设备在**已连接电源**时因超时休眠：
 
 ```bash
 scrcpy --stay-awake
 scrcpy -w
 ```
 
-The initial state is restored when _scrcpy_ is closed.
+关闭 _scrcpy_ 时会恢复初始状态。
 
-If the device is not plugged in (i.e. only connected over TCP/IP),
-`--stay-awake` has no effect (this is the Android behavior).
+如果设备未连接电源（即只通过 TCP/IP 连接），`--stay-awake` 不会生效（这是 Android 自身的行为）。
 
-This changes the value of [`stay_on_while_plugged_in`], setting which can be
-changed manually:
+该选项会修改 [`stay_on_while_plugged_in`] 的值，也可以手动修改：
 
 [`stay_on_while_plugged_in`]: https://developer.android.com/reference/android/provider/Settings.Global#STAY_ON_WHILE_PLUGGED_IN
 
 
 ```bash
-# get the current stay_on_while_plugged_in value
+# 获取当前的 stay_on_while_plugged_in 值
 adb shell settings get global stay_on_while_plugged_in
-# enable for AC/USB/wireless chargers
+# 针对 AC/USB/无线充电启用
 adb shell settings put global stay_on_while_plugged_in 7
-# disable
+# 禁用
 adb shell settings put global stay_on_while_plugged_in 0
 ```
 
 
-## Screen off timeout
+<a id="screen-off-timeout"></a>
+## 屏幕关闭超时
 
-The Android screen automatically turns off after some delay.
+Android 屏幕会在一段时间后自动关闭。
 
-To change this delay while scrcpy is running:
+要在 scrcpy 运行期间修改该超时时间：
 
 ```bash
-scrcpy --screen-off-timeout=300  # 300 seconds (5 minutes)
+scrcpy --screen-off-timeout=300  # 300 秒（5 分钟）
 ```
 
-The initial value is restored on exit.
+退出时会恢复初始值。
 
-It is possible to change this setting manually:
+也可以手动修改该设置：
 
 ```bash
-# get the current screen_off_timeout value
+# 获取当前的 screen_off_timeout 值
 adb shell settings get system screen_off_timeout
-# set a new value (in milliseconds)
+# 设置新值（单位为毫秒）
 adb shell settings put system screen_off_timeout 30000
 ```
 
-Note that the Android value is in milliseconds, but the scrcpy command line
-argument is in seconds.
+注意，Android 设置中的值以毫秒为单位，而 scrcpy 命令行参数以秒为单位。
 
 
-## Turn screen off
+<a id="turn-screen-off"></a>
+## 关闭设备屏幕
 
-It is possible to turn the device screen off while mirroring on start with a
-command-line option:
+可以通过命令行参数在开始投屏时关闭设备屏幕：
 
 ```bash
 scrcpy --turn-screen-off
-scrcpy -S   # short version
+scrcpy -S   # 简写形式
 ```
 
-Or by pressing <kbd>MOD</kbd>+<kbd>o</kbd> at any time (see
-[shortcuts](shortcuts.md)).
+也可以随时按 <kbd>MOD</kbd>+<kbd>o</kbd>（参见[快捷键](shortcuts.md)）。
 
-To turn it back on, press <kbd>MOD</kbd>+<kbd>Shift</kbd>+<kbd>o</kbd>.
+要重新打开屏幕，请按 <kbd>MOD</kbd>+<kbd>Shift</kbd>+<kbd>o</kbd>。
 
-On Android, the `POWER` button always turns the screen on. For convenience, if
-`POWER` is sent via _scrcpy_ (via right-click or <kbd>MOD</kbd>+<kbd>p</kbd>),
-it will force to turn the screen off after a small delay (on a best effort
-basis). The physical `POWER` button will still cause the screen to be turned on.
+在 Android 上，`POWER` 按键总是会打开屏幕。为了方便，如果通过 _scrcpy_ 发送 `POWER`（右键或 <kbd>MOD</kbd>+<kbd>p</kbd>），它会在短暂延迟后尽力再次关闭屏幕。物理 `POWER` 按键仍会打开屏幕。
 
-It can also be useful to prevent the device from sleeping:
+该选项也可与保持唤醒功能配合，防止设备休眠：
 
 ```bash
 scrcpy --turn-screen-off --stay-awake
-scrcpy -Sw   # short version
+scrcpy -Sw   # 简写形式
 ```
 
-Since Android 15, it is possible to change this setting manually:
+从 Android 15 开始，也可以手动修改此设置：
 
 ```bash
-# turn screen off (0 for main display)
+# 关闭屏幕（0 表示主显示器）
 adb shell cmd display power-off 0
-# turn screen on
+# 打开屏幕
 adb shell cmd display power-on 0
 ```
 
+<a id="show-touches"></a>
+## 显示触摸点
 
-## Show touches
+在演示时，显示物理设备上的触摸点会很有用。Android 在“开发者选项”中提供了该功能。
 
-For presentations, it may be useful to show physical touches (on the physical
-device). Android exposes this feature in _Developers options_.
-
-_Scrcpy_ provides an option to enable this feature on start and restore the
-initial value on exit:
+_Scrcpy_ 提供了相应选项：启动时启用该功能，退出时恢复初始值：
 
 ```bash
 scrcpy --show-touches
-scrcpy -t   # short version
+scrcpy -t   # 简写形式
 ```
 
-Note that it only shows _physical_ touches (by a finger on the device).
+注意，它只显示设备上手指造成的_物理_触摸。
 
-It is possible to change this setting manually:
+也可以手动修改该设置：
 
 ```bash
-# get the current show_touches value
+# 获取当前的 show_touches 值
 adb shell settings get system show_touches
-# enable show_touches
+# 启用 show_touches
 adb shell settings put system show_touches 1
-# disable show_touches
+# 禁用 show_touches
 adb shell settings put system show_touches 0
 ```
 
-## Power off on close
+<a id="power-off-on-close"></a>
+## 关闭时关机
 
-To turn the device screen off when closing _scrcpy_:
+要在关闭 _scrcpy_ 时关闭设备屏幕：
 
 ```bash
 scrcpy --power-off-on-close
 ```
 
-## Power on on start
+<a id="power-on-on-start"></a>
+## 启动时开机
 
-By default, on start, the device is powered on. To prevent this behavior:
+默认情况下，启动 scrcpy 时会打开设备电源。要禁止该行为：
 
 ```bash
 scrcpy --no-power-on
 ```
 
 
-## Start Android app
+<a id="start-android-app"></a>
+## 启动 Android 应用
 
-To list the Android apps installed on the device:
+要列出设备上已安装的 Android 应用：
 
 ```bash
 scrcpy --list-apps
 ```
 
-An app, selected by its package name, can be launched on start:
+可以在启动时按包名启动应用：
 
 ```bash
 scrcpy --start-app=org.mozilla.firefox
 ```
 
-This feature can be used to run an app in a [virtual
-display](virtual-display.md):
+该功能可用于在[虚拟显示器](virtual-display.md)中运行应用：
 
 ```bash
 scrcpy --new-display=1920x1080 --start-app=org.videolan.vlc
 ```
 
-The app can be optionally forced-stop before being started, by adding a `+`
-prefix:
+可以在包名前添加 `+`，在启动应用前强制停止它：
 
 ```bash
 scrcpy --start-app=+org.mozilla.firefox
 ```
 
-For convenience, it is also possible to select an app by its name, by adding a
-`?` prefix:
+也可以在名称前添加 `?`，按应用名称选择应用：
 
 ```bash
 scrcpy --start-app=?firefox
 ```
 
-But retrieving app names may take some time (sometimes several seconds), so
-passing the package name is recommended.
+不过，读取应用名称可能需要一些时间（有时需要数秒），因此建议直接传入包名。
 
-The `+` and `?` prefixes can be combined (in that order):
+`+` 和 `?` 前缀可以按此顺序组合：
 
 ```bash
 scrcpy --start-app=+?firefox
