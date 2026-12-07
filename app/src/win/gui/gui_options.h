@@ -63,6 +63,13 @@ void
 sc_gui_options_destroy(struct sc_gui_options *options);
 
 /**
+ * 清除选项参数值并恢复未启用状态。
+ * @param option 待恢复的选项状态。
+ */
+void
+sc_gui_option_reset(struct sc_gui_option *option);
+
+/**
  * 读取功能分类名称。
  * @param group 功能分类。
  * @return 只读中文分类名称。

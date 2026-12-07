@@ -55,10 +55,17 @@ sc_gui_options_init(struct sc_gui_options *options) {
 void
 sc_gui_options_destroy(struct sc_gui_options *options) {
     for (size_t i = 0; i < options->count; ++i) {
-        free(options->items[i].value);
+        sc_gui_option_reset(&options->items[i]);
     }
     free(options->items);
     *options = (struct sc_gui_options) {0};
+}
+
+void
+sc_gui_option_reset(struct sc_gui_option *option) {
+    free(option->value);
+    option->value = NULL;
+    option->enabled = false;
 }
 
 const wchar_t *

@@ -255,16 +255,22 @@ layout_controls(struct sc_gui_app *app) {
     RECT rect;
     GetClientRect(app->window, &rect);
     UINT dpi = sc_win32_get_dpi(app->window);
-    int margin = sc_win32_scale(20, dpi);
-    int gap = sc_win32_scale(10, dpi);
-    int row = sc_win32_scale(28, dpi);
+    bool compact = rect.bottom < sc_win32_scale(760, dpi);
+    int margin = sc_win32_scale(compact ? 10 : 20, dpi);
+    int gap = sc_win32_scale(compact ? 8 : 10, dpi);
+    int row = sc_win32_scale(compact ? 24 : 28, dpi);
     int button = sc_win32_scale(112, dpi);
     int width = rect.right - margin * 2;
     int y = margin;
-    MoveWindow(app->heading, margin, y, width, row, TRUE);
-    y += row;
-    MoveWindow(app->hint, margin, y, width, row, TRUE);
-    y += row + gap;
+    ShowWindow(app->heading, compact ? SW_HIDE : SW_SHOW);
+    ShowWindow(app->hint, compact ? SW_HIDE : SW_SHOW);
+    if (!compact) {
+        MoveWindow(app->heading, margin, y, width, row, TRUE);
+        y += row;
+        MoveWindow(app->hint, margin, y, width, row, TRUE);
+        y += row;
+    }
+    y += gap;
     int label = sc_win32_scale(58, dpi);
     MoveWindow(app->device_label, margin, y, label, row, TRUE);
     MoveWindow(app->device_combo, margin + label, y,
@@ -272,7 +278,7 @@ layout_controls(struct sc_gui_app *app) {
     MoveWindow(app->refresh_button, rect.right - margin - button, y, button, row, TRUE);
     y += row + gap * 2;
     int footer_y = rect.bottom - margin - row;
-    int log_height = sc_win32_scale(110, dpi);
+    int log_height = sc_win32_scale(compact ? 50 : 110, dpi);
     int log_y = footer_y - gap - log_height;
     int command_y = log_y - gap - row * 3;
     MoveWindow(app->options_view, margin, y, width, command_y - gap - y, TRUE);
@@ -716,6 +722,44 @@ handle_command(struct sc_gui_app *app, int id, int notification) {
 }
 
 /**
+ * 将窗口矩形限制在所在显示器的可用工作区内。
+ * @param window 需要调整的窗口。
+ * @param rect 期望的屏幕坐标与窗口大小。
+ */
+static void
+set_window_bounds(HWND window, RECT rect) {
+    MONITORINFO monitor = { .cbSize = sizeof(monitor) };
+    if (GetMonitorInfoW(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST),
+                        &monitor)) {
+        int width = rect.right - rect.left;
+        int height = rect.bottom - rect.top;
+        int work_width = monitor.rcWork.right - monitor.rcWork.left;
+        int work_height = monitor.rcWork.bottom - monitor.rcWork.top;
+        if (width > work_width) {
+            width = work_width;
+        }
+        if (height > work_height) {
+            height = work_height;
+        }
+        if (rect.left < monitor.rcWork.left) {
+            rect.left = monitor.rcWork.left;
+        } else if (rect.left + width > monitor.rcWork.right) {
+            rect.left = monitor.rcWork.right - width;
+        }
+        if (rect.top < monitor.rcWork.top) {
+            rect.top = monitor.rcWork.top;
+        } else if (rect.top + height > monitor.rcWork.bottom) {
+            rect.top = monitor.rcWork.bottom - height;
+        }
+        rect.right = rect.left + width;
+        rect.bottom = rect.top + height;
+    }
+    SetWindowPos(window, NULL, rect.left, rect.top,
+                  rect.right - rect.left, rect.bottom - rect.top,
+                  SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+/**
  * 处理主窗口消息与子进程通知。
  *
  * @param window 接收消息的窗口。
@@ -753,8 +797,17 @@ window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
         case WM_GETMINMAXINFO: {
             MINMAXINFO *info = (MINMAXINFO *) lparam;
             UINT dpi = app ? sc_win32_get_dpi(window) : 96;
-            info->ptMinTrackSize.x = sc_win32_scale(1040, dpi);
-            info->ptMinTrackSize.y = sc_win32_scale(820, dpi);
+            MONITORINFO monitor = { .cbSize = sizeof(monitor) };
+            GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                            &monitor);
+            int work_width = monitor.rcWork.right - monitor.rcWork.left;
+            int work_height = monitor.rcWork.bottom - monitor.rcWork.top;
+            int min_width = sc_win32_scale(1040, dpi);
+            int min_height = sc_win32_scale(740, dpi);
+            info->ptMinTrackSize.x = work_width > 0 && work_width < min_width
+                ? work_width : min_width;
+            info->ptMinTrackSize.y = work_height > 0 && work_height < min_height
+                ? work_height : min_height;
             return 0;
         }
         case WM_DPICHANGED: {
@@ -762,10 +815,7 @@ window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
                 break;
             }
             RECT *suggested = (RECT *) lparam;
-            SetWindowPos(window, NULL, suggested->left, suggested->top,
-                         suggested->right - suggested->left,
-                         suggested->bottom - suggested->top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
+            set_window_bounds(window, *suggested);
             update_fonts(app, HIWORD(wparam));
             sc_gui_tooltip_set_dpi(&app->tooltip, HIWORD(wparam));
             apply_fonts(app);
@@ -869,9 +919,11 @@ sc_gui_run(void) {
     }
 
     UINT initial_dpi = sc_win32_get_dpi(window);
-    SetWindowPos(window, NULL, 0, 0, sc_win32_scale(1180, initial_dpi),
-                 sc_win32_scale(900, initial_dpi),
-                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    RECT initial_bounds;
+    GetWindowRect(window, &initial_bounds);
+    initial_bounds.right = initial_bounds.left + sc_win32_scale(1180, initial_dpi);
+    initial_bounds.bottom = initial_bounds.top + sc_win32_scale(900, initial_dpi);
+    set_window_bounds(window, initial_bounds);
 
     if (file_log_ok) {
         append_log(&app, L"GUI 已启动。日志文件：");

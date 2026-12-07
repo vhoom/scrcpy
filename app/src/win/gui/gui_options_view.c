@@ -337,8 +337,9 @@ layout(struct options_view *view) {
     RECT rect;
     GetClientRect(view->window, &rect);
     UINT dpi = sc_win32_get_dpi(view->window);
-    int gap = sc_win32_scale(12, dpi);
-    int row = sc_win32_scale(28, dpi);
+    bool compact = rect.bottom < sc_win32_scale(390, dpi);
+    int gap = sc_win32_scale(compact ? 8 : 12, dpi);
+    int row = sc_win32_scale(compact ? 24 : 28, dpi);
     int nav = sc_win32_scale(136, dpi);
     int detail = (rect.right - nav - gap * 2) * 43 / 100;
     int list_x = nav + gap;
@@ -352,8 +353,9 @@ layout(struct options_view *view) {
     MoveWindow(view->list, list_x, top, list_width,
                 rect.bottom - top - row, TRUE);
     MoveWindow(view->count, list_x, rect.bottom - row + 4, list_width, row - 4, TRUE);
-    MoveWindow(view->title, detail_x, top, detail, row * 2, TRUE);
-    int y = top + row * 2 + gap;
+    int title_height = compact ? sc_win32_scale(38, dpi) : row * 2;
+    MoveWindow(view->title, detail_x, top, detail, title_height, TRUE);
+    int y = top + title_height + gap;
     MoveWindow(view->enabled, detail_x, y, detail, row, TRUE);
     y += row + gap;
     MoveWindow(view->value_label, detail_x, y, detail, row, TRUE);
@@ -387,6 +389,8 @@ create_controls(struct options_view *view) {
         WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, ID_SEARCH);
     SendMessageW(view->search, EM_SETCUEBANNER, FALSE,
         (LPARAM) L"搜索中文功能或 CLI 参数…");
+    view->reset_all = create_child(view, L"BUTTON", L"恢复全部默认",
+        BS_PUSHBUTTON | WS_TABSTOP, ID_RESET_ALL);
     view->groups = create_child(view, L"LISTBOX", L"",
         LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_TABSTOP | WS_VSCROLL, ID_GROUP);
     view->list = create_child(view, WC_LISTVIEWW, L"",
@@ -410,8 +414,6 @@ create_controls(struct options_view *view) {
     SendMessageW(view->value, CB_LIMITTEXT, 16000, 0);
     view->reset = create_child(view, L"BUTTON", L"恢复此项默认",
         BS_PUSHBUTTON | WS_TABSTOP, ID_RESET);
-    view->reset_all = create_child(view, L"BUTTON", L"恢复全部默认",
-        BS_PUSHBUTTON | WS_TABSTOP, ID_RESET_ALL);
     view->details = create_child(view, L"EDIT", L"",
         ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP, 0);
     HWND controls[] = { view->search_label, view->search, view->groups,
@@ -461,9 +463,7 @@ handle_command(struct options_view *view, int id, int notification) {
     }
     if (id == ID_RESET_ALL && notification == BN_CLICKED) {
         for (size_t i = 0; i < view->options.count; ++i) {
-            free(view->options.items[i].value);
-            view->options.items[i].value = NULL;
-            view->options.items[i].enabled = false;
+            sc_gui_option_reset(&view->options.items[i]);
         }
         refresh_rows(view);
         notify_change(view);
@@ -504,9 +504,7 @@ handle_command(struct options_view *view, int id, int notification) {
         free(option->value);
         option->value = value;
     } else if (id == ID_RESET && notification == BN_CLICKED) {
-        free(option->value);
-        option->value = NULL;
-        option->enabled = false;
+        sc_gui_option_reset(option);
         load_selection(view);
     } else {
         return;
@@ -638,7 +636,9 @@ sc_gui_options_view_build_command(HWND window, const char *executable,
     for (size_t i = 0; i < count && selected_device; ++i) {
         if (!strcmp(options[i].name, "serial")
                 || !strcmp(options[i].name, "select-usb")
-                || !strcmp(options[i].name, "select-tcpip")) {
+                || !strcmp(options[i].name, "select-tcpip")
+                || (!strcmp(options[i].name, "tcpip")
+                    && options[i].value && *options[i].value)) {
             selected_device = false;
         }
     }
