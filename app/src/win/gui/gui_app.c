@@ -854,10 +854,10 @@ window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         case WM_CTLCOLORSTATIC:
-            if ((HWND) lparam == app->status_label) {
-                SetBkMode((HDC) wparam, TRANSPARENT);
-            }
-            break;
+            SetBkMode((HDC) wparam, TRANSPARENT);
+            SetTextColor((HDC) wparam, GetSysColor(COLOR_WINDOWTEXT));
+            SetBkColor((HDC) wparam, GetSysColor(COLOR_WINDOW));
+            return (LRESULT) GetSysColorBrush(COLOR_WINDOW);
         case WM_CLOSE:
             append_log(app, L"GUI 正在退出。");
             DestroyWindow(window);

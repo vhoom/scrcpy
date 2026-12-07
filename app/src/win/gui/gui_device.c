@@ -41,7 +41,8 @@ parse_device_line(struct sc_gui_device_list *list, char *line) {
     while (*serial == ' ' || *serial == '\t') {
         ++serial;
     }
-    if (!*serial || !strncmp(serial, "List of devices", 16)
+    if (!*serial || !strncmp(serial, "List of devices",
+                              sizeof("List of devices") - 1)
             || !strncmp(serial, "* daemon", 8)) {
         return;
     }
